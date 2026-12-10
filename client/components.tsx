@@ -32,6 +32,13 @@ export function Phase({ game }: { game: PublicGame }) {
   </span>;
 }
 
+export function FinalistBanner({ game }: { game: PublicGame }) {
+  if (!game.finalist) return null;
+  return <div className="finalist-banner">
+    <span>ファイナルステージ</span><strong>{game.finalist.nickname}</strong>
+  </div>;
+}
+
 export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
   return <div className={error ? 'notice error' : 'notice'} role={error ? 'alert' : 'status'}>{children}</div>;
 }

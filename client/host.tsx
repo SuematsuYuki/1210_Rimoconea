@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { canPlayHeartbeat, lifelineNames, type Action, type LifelineKind, type PublicGame, type SoundSettings } from '../shared/game.js';
+import { canPlayHeartbeat, choices, lifelineNames, type Action, type Choice, type LifelineKind, type PublicGame,
+  type RankingEntry, type SoundSettings } from '../shared/game.js';
 import { Distribution, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal } from './components.js';
 import { api, useLive } from './live.js';
 import { VenueAudioOutput } from './venue-audio.js';
+import { QuestionEditor } from './question-editor.js';
 
 function nextAction(game: PublicGame): { action: Action; label: string } {
   switch (game.phase) {
@@ -87,6 +89,62 @@ function HostLifelines({ game, disabled, use }: {
   </section>;
 }
 
+function StageControls({ game, players, disabled, switchStage }: {
+  game: PublicGame;
+  players: RankingEntry[];
+  disabled: boolean;
+  switchStage: (action: 'reset' | 'final' | 'individual', finalistId?: string) => void;
+}) {
+  const [finalistId, setFinalistId] = useState('');
+  const topThree = players.slice(0, 3);
+  return <section className="host-lifelines">
+    <h2>{game.stage === 'FINAL' ? 'ファイナルステージ' : '個人戦'}</h2>
+    {game.finalist && <p>登壇者 <strong>{game.finalist.nickname}</strong></p>}
+    {game.stage === 'FINAL' ? <div className="host-audio-buttons"><button type="button" className="button secondary"
+      disabled={disabled} onClick={() => switchStage('individual')}>個人戦の結果に戻る</button></div> :
+      game.phase === 'FINISHED' && topThree.length > 0 && <form className="host-hint" onSubmit={(event) => {
+        event.preventDefault();
+        if (finalistId) switchStage('final', finalistId);
+      }}>
+        <label>登壇者を選ぶ
+          <select value={finalistId} onChange={(event) => setFinalistId(event.target.value)} required>
+            <option value="">個人戦の上位3人</option>
+            {topThree.map((player) => <option key={player.id} value={player.id}>
+              {player.rank}位 {player.nickname}
+            </option>)}
+          </select>
+        </label>
+        <button type="submit" className="button gold-button" disabled={disabled || !finalistId}>ファイナルへ進む・再開</button>
+      </form>}
+    <div className="host-audio-buttons"><button type="button" className="button secondary"
+      disabled={disabled || game.phase === 'WAITING'} onClick={() => {
+        if (window.confirm('現在の結果を履歴に保存し、このステージの第1問からやり直しますか？')) switchStage('reset');
+      }}>第1問からやり直す</button></div>
+  </section>;
+}
+
+function FinalHostAnswer({ game, disabled, save }: {
+  game: PublicGame; disabled: boolean; save: (choice: Choice) => void;
+}) {
+  const [choice, setChoice] = useState<Choice>();
+  const eliminated = game.lifelines?.eliminated ?? [];
+  if (!game.question || game.stage !== 'FINAL' || game.phase !== 'QUESTION_OPEN' || game.lifelines?.audience?.open) return null;
+  return <section className="host-lifelines" aria-label="登壇者の回答を入力">
+    <h2>登壇者の回答を入力</h2>
+    {game.answeredCount > 0 ? <Notice>回答を受け付けました。</Notice> : <>
+      <div className="host-audio-buttons">
+        {choices.filter((item) => !eliminated.includes(item)).map((item) => <button key={item} type="button"
+          className={'button secondary' + (choice === item ? ' sound-active' : '')}
+          disabled={disabled} aria-pressed={choice === item} onClick={() => setChoice(item)}>{item} {game.question!.options[item]}</button>)}
+      </div>
+      <button type="button" className="button gold-button"
+        disabled={disabled || !choice || eliminated.includes(choice)} onClick={() => { if (choice) save(choice); }}>
+        登壇者のファイナルアンサーを確定
+      </button>
+    </>}
+  </section>;
+}
+
 export function Host() {
   const { snapshot, connected, synced, error, refresh } = useLive('host');
   const [password, setPassword] = useState('');
@@ -167,16 +225,23 @@ export function Host() {
               <div><span>参加者</span><strong>{game.playerCount}<small> 人</small></strong></div>
               <div><span>回答済み</span><strong>{game.answeredCount}<small> / {game.playerCount} 人</small></strong></div>
             </div>
-            {action.action === 'new' && <label className="new-game-label">新しいゲーム名（任意）
+            {action.action === 'new' && game.stage !== 'FINAL' && <label className="new-game-label">新しいゲーム名（任意）
               <input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
             </label>}
-            <button className="button gold-button" disabled={busy || !synced || sent === revisionKey || game.lifelines?.audience?.open}
-              onClick={() => void advance()}>{action.label}</button>
-            {game.lifelines && <HostLifelines key={game.question?.id ?? game.id} game={game} disabled={busy || !synced}
+            {!(action.action === 'new' && game.stage === 'FINAL') &&
+              <button className="button gold-button" disabled={busy || !synced || sent === revisionKey || game.lifelines?.audience?.open}
+                onClick={() => void advance()}>{action.label}</button>}
+            <StageControls key={'stage-' + game.id} game={game} players={host.players} disabled={busy || !synced}
+              switchStage={(action, finalistId) => void run('/api/host/stage', { gameId: game.id, revision: game.revision, action, finalistId })} />
+            <FinalHostAnswer key={'answer-' + (game.question?.id ?? game.id)} game={game} disabled={busy || !synced}
+              save={(choice) => void run('/api/host/answer', { gameId: game.id, questionId: game.question?.id, choice })} />
+            {game.lifelines && <HostLifelines key={'lifelines-' + (game.question?.id ?? game.id)} game={game} disabled={busy || !synced}
               use={(kind, hint) => run('/api/host/lifeline', { gameId: game.id, revision: game.revision, kind, hint })} />}
             {game.sound && <HostAudio game={game} synced={synced} disabled={busy || !synced}
               save={(settings) => run('/api/host/sound', { gameId: game.id, revision: game.revision, ...settings })} />}
           </section>
+          <QuestionEditor key={game.id + ':current'} gameId={game.id} target="current" editable={game.phase === 'WAITING'} refresh={refresh} />
+          {game.stage === 'INDIVIDUAL' && <QuestionEditor key={game.id + ':final'} gameId={game.id} target="final" editable refresh={refresh} />}
           {game.question && <section className="panel host-question">
             <QuestionHeading game={game} /><OptionsPanel game={game} /><Reveal game={game} />
             <h2>回答分布</h2><Distribution data={host.distribution} />
@@ -185,7 +250,8 @@ export function Host() {
             <h2>回答履歴</h2>
             <ul className="game-history">
               {host.history.map((event) => <li key={event.id}><div><strong>{event.name}</strong>
-                <span>{new Date(event.createdAt).toLocaleString('ja-JP')} · {event.finishedAt ? '終了' : '進行中'}</span>
+                <span>{new Date(event.createdAt).toLocaleString('ja-JP')} · {event.stage === 'FINAL' ? 'ファイナル' : '個人戦'} · {
+                  event.archived ? 'やり直し前' : event.finishedAt ? '終了' : event.id === game.id ? '進行中' : '中断中'}</span>
               </div><a className="button secondary" href={'/api/host/games/' + event.id + '/answers.csv'}>CSV</a></li>)}
             </ul>
           </section>

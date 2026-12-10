@@ -4,6 +4,8 @@ export type Phase = 'WAITING' | 'QUESTION_READY' | 'QUESTION_OPEN' |
   'QUESTION_CLOSED' | 'ANSWER_REVEALED' | 'FINISHED';
 export type Action = 'start' | 'open' | 'close' | 'reveal' | 'next' | 'finish' | 'new';
 export type Options = Record<Choice, string>;
+export type Stage = 'INDIVIDUAL' | 'FINAL';
+export type QuestionTarget = 'current' | 'final';
 export type DistributionData = Record<Choice, { count: number; percentage: number }>;
 export const lifelineKinds = ['narrow', 'audience', 'hint'] as const;
 export type LifelineKind = typeof lifelineKinds[number];
@@ -29,6 +31,22 @@ export interface PublicQuestion {
   points: number;
 }
 
+export interface QuestionDraft extends PublicQuestion {
+  correct: Choice;
+  explanation: string;
+}
+
+export interface QuestionEditorData {
+  gameId: string;
+  version: number;
+  questions: QuestionDraft[];
+}
+
+export interface BgmTrack {
+  id: string;
+  name: string;
+}
+
 export interface RankingEntry {
   id: string;
   nickname: string;
@@ -50,6 +68,8 @@ export interface PublicGame {
   id: string;
   name: string;
   phase: Phase;
+  stage: Stage;
+  finalist: { nickname: string } | null;
   revision: number;
   sound: SoundSettings;
   lifelines: Lifelines;
@@ -68,6 +88,7 @@ export interface PlayerView {
   nickname: string;
   points: number;
   rank: number | null;
+  canAnswer: boolean;
   audienceVote: Choice | null;
   answer: { questionId: string; choice: Choice; correct: boolean | null; points: number | null } | null;
 }
@@ -77,6 +98,8 @@ export interface GameHistory {
   name: string;
   createdAt: string;
   finishedAt: string | null;
+  archived: boolean;
+  stage: Stage;
 }
 
 export interface Snapshot {

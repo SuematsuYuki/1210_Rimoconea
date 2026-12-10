@@ -87,6 +87,22 @@ input {
   background: #0c1125; border: 1px solid #616a8b; border-radius: 10px; font-size: 1rem;
 }
 input::placeholder { color: #9ca4c1; }
+.question-editor select, .question-editor textarea, .host-hint select {
+  display: block; width: 100%; color: #f7f4ff; background: #0c1125; font: inherit;
+  border: 1px solid #616a8b; border-radius: 10px; padding: 10px 12px; margin-top: 4px;
+}
+.question-editor textarea { min-height: 75px; resize: vertical; }
+.question-editor summary { cursor: pointer; font-weight: 800; }
+.question-editor .editor-fields { display: grid; gap: 12px; margin-top: 15px; }
+.question-editor .editor-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.question-editor .notice { margin-top: 12px; }
+.finalist-banner {
+  padding: 12px 18px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  border: 1px solid #bc9659; border-radius: 14px; color: #fce8b8; background: linear-gradient(112deg, #3d2a46, #201933);
+}
+.finalist-banner span { font-weight: 800; }
+.finalist-banner strong { overflow-wrap: anywhere; font-size: 1.35em; }
+.screen-main .finalist-banner { font-size: clamp(1.2rem, 2.1vw, 2.1rem); padding: 12px 24px; }
 
 .player-main { width: min(100% - 32px, 680px); margin: clamp(24px, 6vh, 66px) auto; display: grid; gap: 16px; }
 .lobby-card { display: grid; gap: 15px; justify-items: center; text-align: center; padding-block: clamp(27px, 6vw, 54px); }

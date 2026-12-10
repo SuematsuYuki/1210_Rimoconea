@@ -11,12 +11,22 @@ import { hostAuth, playerToken } from './auth.js';
 import { participantUrl, type Config } from './config.js';
 import { openDatabase } from './db.js';
 import { GameService, HttpError } from './game.js';
+import { readBgmAudio, readBgmInfo, uploadBgm } from './bgm.js';
+import { questionsSchema } from './questions.js';
 
 const uuid = z.uuid();
 const safeText = (max: number) => z.string().trim().normalize('NFC').min(1).max(max)
   .refine((value) => !/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u.test(value));
 const joinInput = z.strictObject({ gameId: uuid, nickname: safeText(24) });
 const answerInput = z.strictObject({ gameId: uuid, questionId: uuid, choice: z.enum(choices) });
+const questionTarget = z.enum(['current', 'final']);
+const questionInput = z.strictObject({
+  gameId: uuid, version: z.number().int().min(0), target: questionTarget, questions: questionsSchema,
+});
+const stageInput = z.strictObject({
+  gameId: uuid, revision: z.number().int().min(0), action: z.enum(['reset', 'final', 'individual']),
+  finalistId: uuid.optional(),
+}).refine(({ action, finalistId }) => (action === 'final') === (finalistId !== undefined));
 const lifelineInput = z.strictObject({
   gameId: uuid, revision: z.number().int().min(0), kind: z.enum([...lifelineKinds, 'closeAudience']),
   hint: safeText(140).optional(),
@@ -96,11 +106,12 @@ export async function createQuizServer(config: Config) {
     }
     next();
   });
-  app.use('/api', express.json({ limit: '4kb' }));
   const requireHost: RequestHandler = (req, _res, next) => {
     if (!auth.authorized(req)) throw new HttpError(401, '司会者としてログインしてください。');
     next();
   };
+  app.use('/api/host/questions', requireHost, express.json({ limit: '1500kb' }));
+  app.use('/api', express.json({ limit: '4kb' }));
   app.get('/api/public/config', (_req, res) => res.json({ joinUrl: url }));
   app.get('/api/public/qr.png', (_req, res) => res.type('png').send(qr));
   app.get('/api/state', async (req, res) => res.json(await game.snapshot(playerToken(req))));
@@ -117,7 +128,7 @@ export async function createQuizServer(config: Config) {
     const input = answerInput.parse(req.body);
     const token = playerToken(req);
     if (!token) throw new HttpError(401, '参加登録を確認してください。');
-    const answer = await game.answer(input, token);
+    const answer = await game.answer(input, { token });
     changed();
     res.json(answer);
   });
@@ -139,6 +150,42 @@ export async function createQuizServer(config: Config) {
     res.json({ ok: true });
   });
   app.get('/api/host/state', requireHost, async (_req, res) => res.json(await game.snapshot(undefined, true)));
+  app.get('/api/host/questions', async (req, res) => {
+    res.json(await game.editQuestions(questionTarget.parse(req.query.target)));
+  });
+  app.post('/api/host/questions', async (req, res) => {
+    const result = await game.saveQuestions(questionInput.parse(req.body));
+    changed();
+    res.json(result);
+  });
+  app.post('/api/host/stage', requireHost, async (req, res) => {
+    await game.changeStage(stageInput.parse(req.body));
+    changed();
+    res.json({ ok: true });
+  });
+  app.post('/api/host/answer', requireHost, async (req, res) => {
+    const answer = await game.answer(answerInput.parse(req.body), { host: true });
+    changed();
+    res.json(answer);
+  });
+  app.get('/api/host/bgm', requireHost, async (_req, res) => res.json(await readBgmInfo(db)));
+  app.get('/api/host/bgm/:id', requireHost, async (req, res) => {
+    const track = await readBgmAudio(db, uuid.parse(req.params.id));
+    res.type(track.type).send(track.body);
+  });
+  app.post('/api/host/bgm', requireHost, express.raw({ type: 'application/octet-stream', limit: '12mb' }), async (req, res) => {
+    let name: string;
+    try {
+      name = decodeURIComponent(req.get('x-bgm-name') ?? '');
+    } catch {
+      throw new HttpError(400, '音源のファイル名を確認してください。');
+    }
+    res.json(await uploadBgm(db, safeText(140).parse(name), req.body));
+  });
+  app.post('/api/host/bgm/remove', requireHost, async (_req, res) => {
+    await db.query('DELETE FROM rimoconea.bgm_track WHERE singleton');
+    res.json({ ok: true });
+  });
   app.post('/api/host/action', requireHost, async (req, res) => {
     const data = actionInput.parse(req.body);
     await game.act(data);

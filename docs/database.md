@@ -26,6 +26,12 @@ erDiagram
         boolean bgm_enabled
         integer sound_volume
         boolean heartbeat_enabled
+        text stage
+        uuid source_game_id FK
+        uuid finalist_id FK
+        integer question_revision
+        jsonb final_questions
+        timestamptz archived_at
     }
     PLAYERS {
         uuid id PK
@@ -76,6 +82,12 @@ erDiagram
         uuid player_id PK,FK
         char choice
     }
+    BGM_TRACK {
+        boolean singleton PK
+        uuid id
+        text name
+        bytea data
+    }
 ```
 
 | 制約・処理 | 内容 |
@@ -88,5 +100,8 @@ erDiagram
 | 復元と履歴 | 起動時は既存ゲームを再利用。新規作成時はポインターのみを付け替え、終了済みゲームとCSV用の回答を保持する。 |
 | 会場音響 | ゲーム単位でBGMのオン・オフ、音量、心音の状態を保存。心音の停止は発表時のトランザクションで行う。 |
 | ライフライン | ゲームID・種別の一意制約で各種1回。会場投票は `audience_votes` に保存し、通常回答と同じロックの下で確定する。 |
+| ステージ | ファイナルは個人戦を参照する別ゲーム。参加者トークンを引き継ぎ、登壇者のIDにだけ採点対象の回答を許可する。やり直しは旧ゲームを履歴に残し、新しいゲームに参加者と問題を複製する。 |
+| ブラウザ編集 | 出題前の問題の差し替えと編集版番号を同じトランザクションで保存。ファイナル用の問題案は個人戦のゲームに保存する。 |
+| BGM | 司会者がアップロードしたBGMを `bgm_track` の1レコードに保存し、各ゲームで共通に使う。 |
 
 サーバーには64桁のランダムな参加トークンのSHA-256のみ保存する。トークンが同じ場合は登録を再利用し、ニックネームの重複を許可する。

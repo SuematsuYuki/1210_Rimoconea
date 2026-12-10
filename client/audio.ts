@@ -51,6 +51,18 @@ function makeHeartbeat(context: AudioContext) {
   return buffer;
 }
 
+export async function decodeVenueTrack(context: BaseAudioContext, file: Blob) {
+  if (file.size > 12 * 1024 * 1024) throw new Error('12 MB以下の音声ファイルを選んでください。');
+  let audio: AudioBuffer;
+  try {
+    audio = await context.decodeAudioData(await file.arrayBuffer());
+  } catch {
+    throw new Error('音声を読み込めませんでした。MP3やWAVのファイルを選んでください。');
+  }
+  if (audio.duration > 600) throw new Error('10分以内の音声ファイルを選んでください。');
+  return audio;
+}
+
 export class VenueAudio {
   readonly context = new AudioContext();
   private readonly bgm = this.context.createGain();
@@ -89,18 +101,6 @@ export class VenueAudio {
       this.heartSource.stop(now + 0.08);
       this.heartSource = undefined;
     }
-  }
-
-  async decode(file: File) {
-    if (file.size > 12 * 1024 * 1024) throw new Error('12 MB以下の音声ファイルを選んでください。');
-    let audio: AudioBuffer;
-    try {
-      audio = await this.context.decodeAudioData(await file.arrayBuffer());
-    } catch {
-      throw new Error('音声を読み込めませんでした。MP3やWAVのファイルを選んでください。');
-    }
-    if (audio.duration > 600) throw new Error('10分以内の音声ファイルを選んでください。');
-    return audio;
   }
 
   useTrack(track = this.defaultTrack) {

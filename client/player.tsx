@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { choices, type Choice, type PlayerView, type PublicGame } from '../shared/game.js';
-import { Header, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
+import { FinalistBanner, Header, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
 import { api, playerIdentity, readLocal, useLive, writeLocal } from './live.js';
 
 export function Player() {
@@ -52,20 +52,23 @@ export function Player() {
           <span className="lobby-count"><span>{game.playerCount}</span> 人が参加</span>
         </section>
       ) : <>
+        <FinalistBanner game={game} />
         <div className="player-status panel">
           <span className="player-name">{player.nickname}</span>
-          <span className="score"><span>獲得ポイント</span> <strong>{number.format(player.points)}</strong> pt</span>
+          {player.canAnswer ? <span className="score"><span>獲得ポイント</span> <strong>{number.format(player.points)}</strong> pt</span>
+            : <span className="muted">観戦中</span>}
         </div>
         {game.phase === 'WAITING' ? (
           <section className="lobby-card panel waiting">
             <div className="lobby-halo" aria-hidden="true"><span>＄</span></div>
-            <Phase game={game} /><h1>参加が完了しました</h1>
+            <Phase game={game} /><h1>{game.stage === 'FINAL' ? 'まもなくファイナル開始' : '参加が完了しました'}</h1>
             <p className="lobby-detail">司会者がゲームを始めるまでお待ちください。</p>
             <span className="lobby-count"><span>{game.playerCount}</span> 人が参加</span>
           </section>
         ) : game.phase === 'FINISHED' ? (
           <section className="panel final-player">
-            <Phase game={game} /><h1>最終順位 <em>{player.rank}</em><small> 位</small></h1>
+            <Phase game={game} /><h1>{game.stage === 'FINAL' ? 'ファイナル結果' :
+              <>最終順位 <em>{player.rank}</em><small> 位</small></>}</h1>
             <Ranking entries={game.rankings ?? []} me={player.id} />
           </section>
         ) : game.question && <AnswerQuestion key={game.question.id} game={game} player={player}
@@ -120,7 +123,8 @@ function AnswerQuestion({ game, player, token, synced, refresh }: {
     <Phase game={game} />
     <QuestionHeading game={game} />
     <LifelineInfo game={game} showResults={!game.reveal} />
-    {polling ? <AudienceVote game={game} player={player} token={token} synced={synced} refresh={refresh} /> : <>
+    {polling ? <AudienceVote game={game} player={player} token={token} synced={synced} refresh={refresh} /> :
+      !player.canAnswer ? <><OptionsPanel game={game} /><Reveal game={game} /></> : <>
     <OptionsPanel game={game} selected={selected} answer={saved} onSelect={setSelection}
       enabled={open && synced && !saved && !retry && !sending} />
     {open && !saved && <button type="button" className={'button gold-button final-button' + (sending ? ' committing' : '')}

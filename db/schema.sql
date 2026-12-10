@@ -18,7 +18,13 @@ CREATE TABLE IF NOT EXISTS rimoconea.games (
 ALTER TABLE rimoconea.games
   ADD COLUMN IF NOT EXISTS bgm_enabled boolean NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS sound_volume integer NOT NULL DEFAULT 35 CHECK (sound_volume BETWEEN 0 AND 100),
-  ADD COLUMN IF NOT EXISTS heartbeat_enabled boolean NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS heartbeat_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'INDIVIDUAL' CHECK (stage IN ('INDIVIDUAL','FINAL')),
+  ADD COLUMN IF NOT EXISTS source_game_id uuid REFERENCES rimoconea.games(id),
+  ADD COLUMN IF NOT EXISTS finalist_id uuid,
+  ADD COLUMN IF NOT EXISTS question_revision integer NOT NULL DEFAULT 0 CHECK (question_revision >= 0),
+  ADD COLUMN IF NOT EXISTS final_questions jsonb CHECK (jsonb_typeof(final_questions) = 'array'),
+  ADD COLUMN IF NOT EXISTS archived_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS rimoconea.questions (
   id uuid PRIMARY KEY,
@@ -56,6 +62,19 @@ CREATE TABLE IF NOT EXISTS rimoconea.players (
   UNIQUE (game_id, id),
   UNIQUE (game_id, token_hash)
 );
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'games_stage_finalist_fk'
+      AND conrelid = 'rimoconea.games'::regclass) THEN
+    ALTER TABLE rimoconea.games ADD CONSTRAINT games_stage_finalist_fk
+      FOREIGN KEY (id, finalist_id) REFERENCES rimoconea.players(game_id, id);
+    ALTER TABLE rimoconea.games ADD CONSTRAINT games_stage_context_check
+      CHECK ((stage = 'FINAL' AND source_game_id IS NOT NULL AND finalist_id IS NOT NULL)
+        OR (stage = 'INDIVIDUAL' AND source_game_id IS NULL AND finalist_id IS NULL));
+  END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS rimoconea.answers (
   id uuid PRIMARY KEY,
@@ -104,6 +123,13 @@ CREATE TABLE IF NOT EXISTS rimoconea.current_game (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   game_id uuid REFERENCES rimoconea.games(id)
 );
+
+CREATE TABLE IF NOT EXISTS rimoconea.bgm_track (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  id uuid NOT NULL,
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 140),
+  data bytea NOT NULL CHECK (octet_length(data) BETWEEN 1 AND 12582912)
+);
 INSERT INTO rimoconea.current_game (singleton) VALUES (true) ON CONFLICT DO NOTHING;
 
 ALTER TABLE rimoconea.games ENABLE ROW LEVEL SECURITY;
@@ -113,3 +139,4 @@ ALTER TABLE rimoconea.answers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.lifelines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.audience_votes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.current_game ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.bgm_track ENABLE ROW LEVEL SECURITY;

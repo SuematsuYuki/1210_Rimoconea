@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { RankingEntry } from '../shared/game.js';
-import { Distribution, JoinCode, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal } from './components.js';
+import { Distribution, FinalistBanner, JoinCode, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal } from './components.js';
 import { useLive } from './live.js';
 
 function FinalRankings({ entries }: { entries: RankingEntry[] }) {
@@ -27,7 +27,11 @@ export function Screen() {
       <span className="screen-brand">{game && game.phase !== 'WAITING' ? game.name : ''}</span>
       {game && <Phase game={game} />}
     </header>
-    {!game ? <Notice>{error ? '通信の回復を待っています…' : 'ゲーム情報を読み込んでいます…'}</Notice> : game.phase === 'WAITING' ? (
+    {!game ? <Notice>{error ? '通信の回復を待っています…' : 'ゲーム情報を読み込んでいます…'}</Notice> : <>
+    <FinalistBanner game={game} />
+    {game.phase === 'WAITING' ? game.stage === 'FINAL' ? (
+      <section className="panel screen-finish"><h1>まもなくファイナル開始</h1></section>
+    ) : (
       <section className="screen-lobby">
         <div className="screen-lobby-name">
           <div className="lobby-halo" aria-hidden="true"><span>＄</span></div>
@@ -52,6 +56,6 @@ export function Screen() {
           </div>}
         </aside>
       </section>
-    )}
+    )}</>}
   </main>;
 }
