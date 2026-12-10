@@ -93,7 +93,9 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     assert.equal(game.phase, 'QUESTION_READY');
     assert.equal(game.revision, 1);
     assert.equal(game.questionCount, 10);
-    await request(base, '/api/player/join', { token: newToken(), body: { gameId: game.id, nickname: '途中参加' }, status: 409 });
+    const resumed = await request(base, '/api/player/join', { token: carol, body: { gameId: game.id, nickname: '再入場' } });
+    assert.equal(resumed.id, (await state(carol)).player.id);
+    assert.equal((await state(carol)).player.nickname, 'キャロル');
   });
 
   let answer;
@@ -193,6 +195,7 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     assert.equal(game.phase, 'FINISHED');
     assert.equal((await state(bob)).player.rank, 1);
     assert.equal((await state(bob)).player.points, 200);
+    await request(base, '/api/player/join', { token: newToken(), body: { gameId: game.id, nickname: '試合後' }, status: 409 });
     await act(base, cookie, game, 'new');
     game = (await state(alice)).game;
     assert.equal(game.phase, 'WAITING');

@@ -80,11 +80,10 @@ try {
   assert.ok((await qr.boundingBox()).width > 230);
   await screen.screenshot({ path: screenshotDir + '/screen-lobby.png' });
   await alice.getByLabel('ニックネーム').fill('WebKit テスト');
-  await bob.getByLabel('ニックネーム').fill('Chromium テスト');
   await checkWidth(alice);
   await alice.screenshot({ path: screenshotDir + '/player-lobby.png' });
-  await Promise.all([alice, bob].map((page) => page.getByRole('button', { name: 'ゲームに参加する' }).click()));
-  await Promise.all([alice, bob].map((page) => page.getByText('参加が完了しました', { exact: true }).waitFor()));
+  await alice.getByRole('button', { name: 'ゲームに参加する' }).click();
+  await alice.getByText('参加が完了しました', { exact: true }).waitFor();
   await host.getByLabel('管理者パスワード').fill(password);
   await host.getByRole('button', { name: 'ログイン' }).click();
   await host.getByText('現在のステージの問題を編集', { exact: true }).click();
@@ -130,6 +129,9 @@ try {
   await screen.getByRole('heading', { name: '会場投票の結果 （1票）' }).waitFor();
   assert.equal(await screen.getByRole('button').count(), 0);
   await host.getByRole('button', { name: '回答受付を開始' }).click();
+  await bob.locator('.phase-question_open').waitFor();
+  await bob.getByLabel('ニックネーム').fill('Chromium テスト');
+  await bob.getByRole('button', { name: 'ゲームに参加する' }).click();
   await alice.getByRole('button', { name: 'B アルミニウム' }).click();
   await bob.getByRole('button', { name: 'A 銅' }).click();
   await checkWidth(alice);
@@ -137,6 +139,11 @@ try {
   await Promise.all([alice, bob].map((page) => page.getByRole('button', { name: 'ファイナルアンサー' }).click()));
   await alice.getByText('回答 B を受け付けました。', { exact: true }).waitFor();
   await bob.getByText('回答 A を受け付けました。', { exact: true }).waitFor();
+  const bobReopened = await android.newPage();
+  watch(bobReopened);
+  await bobReopened.goto(base);
+  await bobReopened.getByText('回答 A を受け付けました。', { exact: true }).waitFor();
+  await bobReopened.close();
   await iphone.setOffline(true);
   await delay(1_000);
   await iphone.setOffline(false);
@@ -192,7 +199,7 @@ try {
   await host.getByRole('button', { name: '第1問からやり直す' }).click();
   await screen.getByRole('heading', { name: 'まもなくファイナル開始' }).waitFor();
   assert.deepEqual(errors, []);
-  console.info('Browser smoke passed: edited questions, persisted BGM, lifelines, scoring, stage switch, host answer and replay');
+  console.info('Browser smoke passed: late join, same-browser re-entry, edited questions, BGM, lifelines, stage switch and replay');
 } catch (error) {
   if (errors.length) console.error('Browser errors:', errors);
   throw error;

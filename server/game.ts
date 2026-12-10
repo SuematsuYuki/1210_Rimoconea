@@ -1,5 +1,5 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import { canPlayHeartbeat, choices } from '../shared/game.js';
+import { canJoinGame, canPlayHeartbeat, choices } from '../shared/game.js';
 import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, QuestionDraft, QuestionTarget, RankingEntry, Snapshot, SoundSettings, Stage } from '../shared/game.js';
 import type { Config } from './config.js';
 import type { Database, Queryable } from './db.js';
@@ -365,7 +365,7 @@ export class GameService {
       if (game?.id !== gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
       const existing = await getPlayer(tx, game.id, token);
       if (existing) return existing;
-      if (game.phase !== 'WAITING' || game.stage === 'FINAL') throw new HttpError(409, '新規参加の受付は終了しました。');
+      if (!canJoinGame(game.phase)) throw new HttpError(409, 'ゲームが終了しました。最終結果をご覧ください。');
       const id = randomUUID();
       await tx.query('INSERT INTO rimoconea.players (id, game_id, nickname, token_hash) VALUES ($1, $2, $3, $4)',
         [id, game.id, nickname, hashToken(token)]);

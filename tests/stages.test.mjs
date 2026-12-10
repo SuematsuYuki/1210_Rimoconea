@@ -78,6 +78,16 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   assert.equal(game.question.text, '登壇者への質問');
   await move('open');
   const finalAnswer = { gameId: game.id, questionId: game.question.id, choice: 'A' };
+  const visitor = newToken();
+  await request(base, '/api/player/join', { token: visitor, body: { gameId: game.id, nickname: '途中から観戦' } });
+  const spectator = await request(base, '/api/state', { token: visitor });
+  assert.equal(spectator.player.canAnswer, false);
+  assert.equal(spectator.game.playerCount, 1);
+  await request(base, '/api/player/answer', { token: visitor, body: finalAnswer, status: 403 });
+  await request(base, '/api/host/lifeline', { cookie, body: { gameId: game.id, revision: game.revision, kind: 'audience' } });
+  await request(base, '/api/player/vote', { token: visitor, body: finalAnswer });
+  await request(base, '/api/host/lifeline', { cookie, body: { gameId: game.id, revision: game.revision, kind: 'closeAudience' } });
+  assert.equal((await request(base, '/api/state', { token: visitor })).player.audienceVote, 'A');
   await request(base, '/api/player/answer', { token: players[1].token, body: finalAnswer, status: 403 });
   await request(base, '/api/host/answer', { body: finalAnswer, status: 401 });
   await request(base, '/api/host/answer', { cookie, body: finalAnswer });

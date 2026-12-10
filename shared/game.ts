@@ -64,6 +64,10 @@ export function canPlayHeartbeat(phase: Phase) {
   return phase !== 'ANSWER_REVEALED' && phase !== 'FINISHED';
 }
 
+export function canJoinGame(phase: Phase) {
+  return phase !== 'FINISHED';
+}
+
 export interface PublicGame {
   id: string;
   name: string;
