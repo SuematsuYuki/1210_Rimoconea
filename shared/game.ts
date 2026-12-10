@@ -118,6 +118,7 @@ export interface Snapshot {
   player?: PlayerView | null;
   host?: {
     players: RankingEntry[];
+    finalTotals: { individual: number; final: number; combined: number } | null;
     distribution: NonNullable<PublicGame['distribution']>;
     history: GameHistory[];
   };

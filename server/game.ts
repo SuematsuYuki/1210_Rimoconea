@@ -105,6 +105,7 @@ function distributionFor(rows: { choice: Choice }[]): DistributionData {
 interface SnapshotData {
   publicGame: PublicGame;
   players: RankingEntry[];
+  finalTotals: { individual: number; final: number; combined: number } | null;
   entriesByToken: Map<string, RankingEntry>;
   answers: Map<string, AnswerRow>;
   votes: Map<string, Choice>;
@@ -205,11 +206,16 @@ export class GameService {
         await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [game.source_game_id]);
         return;
       }
-      if (game.stage !== 'INDIVIDUAL' || game.phase !== 'FINISHED') {
-        throw new HttpError(409, '個人戦の終了後にファイナルへ進めます。');
+      if (game.stage !== 'INDIVIDUAL' || (game.phase !== 'ANSWER_REVEALED' && game.phase !== 'FINISHED')) {
+        throw new HttpError(409, '個人戦の正解発表後にファイナルへ進めます。');
       }
       const finalist = (await readRanking(tx, game.id)).slice(0, 3).find((entry) => entry.id === input.finalistId);
       if (!finalist) throw new HttpError(409, '個人戦の上位3人から登壇者を選んでください。');
+      if (game.phase === 'ANSWER_REVEALED') {
+        await tx.query(`
+          UPDATE rimoconea.games SET phase = 'FINISHED', finished_at = clock_timestamp(), revision = revision + 1
+          WHERE id = $1`, [game.id]);
+      }
       const { rows: [previous] } = await tx.query<{ id: string }>(`
         SELECT g.id FROM rimoconea.games g JOIN rimoconea.players p ON p.id = g.finalist_id
         WHERE g.source_game_id = $1 AND p.token_hash = $2 AND g.phase <> 'FINISHED' AND g.archived_at IS NULL
@@ -454,6 +460,15 @@ export class GameService {
       });
       const finalist = game.finalist_id ? entries.find((entry) => entry.id === game.finalist_id) : undefined;
       const players = finalist ? [{ ...finalist, rank: 1 }] : entries;
+      let finalTotals: SnapshotData['finalTotals'] = null;
+      if (finalist && game.source_game_id) {
+        const sourceToken = ranked.find((row) => row.id === finalist.id)?.token_hash;
+        const { rows: [{ points }] } = await tx.query<{ points: number }>(`
+          SELECT COALESCE(SUM(a.awarded_points), 0)::integer AS points
+          FROM rimoconea.players p JOIN rimoconea.answers a ON a.player_id = p.id
+          WHERE p.game_id = $1 AND p.token_hash = $2`, [game.source_game_id, sourceToken]);
+        finalTotals = { individual: points, final: finalist.points, combined: points + finalist.points };
+      }
       const { rows: answers } = await tx.query<AnswerRow>(
         'SELECT player_id, choice, correct, awarded_points, speed_bonus FROM rimoconea.answers WHERE game_id = $1 AND question_id = $2',
         [game.id, game.current_question_id],
@@ -474,7 +489,7 @@ export class GameService {
       )).rows : [];
       const revealed = game.phase === 'ANSWER_REVEALED' || game.phase === 'FINISHED';
       return {
-        players, entriesByToken, distribution, history,
+        players, entriesByToken, distribution, history, finalTotals,
         answers: new Map(answers.map((answer) => [answer.player_id, answer])),
         votes: new Map(votes.map((vote) => [vote.player_id, vote.choice])),
         publicGame: {
@@ -513,7 +528,8 @@ export class GameService {
     }
     const data = await this.cached.promise;
     if (host) {
-      return { game: data.publicGame, host: { players: data.players, distribution: data.distribution, history: data.history } };
+      return { game: data.publicGame, host: { players: data.players, distribution: data.distribution,
+        history: data.history, finalTotals: data.finalTotals } };
     }
     if (!token) return { game: data.publicGame };
     const entry = data.entriesByToken.get(hashToken(token));

@@ -312,3 +312,7 @@ button.option:not(:disabled):hover { --edge: #c3b6ff; --fill: #383369; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.host-score-totals { margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.host-score-totals > div { display: flex; justify-content: space-between; gap: 12px; padding-top: 4px; }
+.host-score-totals dd { margin: 0; }
+.host-score-totals > div:last-child { color: var(--gold); font-weight: 800; }

@@ -25,7 +25,7 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
 
   await request(base, '/api/host/questions?target=current', { status: 401 });
   const original = await editor('current');
-  const currentQuestions = [{ ...original.questions[0], text: '編集した第1問' }];
+  const currentQuestions = [{ ...original.questions[0], text: '編集した第1問' }, original.questions[1]];
   await save(original, 'current', currentQuestions);
   await save(original, 'current', currentQuestions, 409);
   const draft = await editor('final');
@@ -37,7 +37,7 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   await move('start');
   assert.equal(game.question.text, '編集した第1問');
   assert.equal(game.question.correct, undefined);
-  assert.equal(game.questionCount, 1);
+  assert.equal(game.questionCount, 2);
   const running = await editor('current');
   await save(running, 'current', currentQuestions, 409);
   await move('open');
@@ -64,7 +64,6 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   await request(base, '/api/player/answer', { token: players[0].token, body: individualAnswer });
   await move('close');
   await move('reveal');
-  await move('finish');
   const individual = game;
   assert.equal(individual.rankings[0].nickname, players[0].name);
   await stage('final', individual.rankings[3].id, 409);
@@ -95,6 +94,7 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   await stage('individual');
   game = await active();
   assert.equal(game.id, individual.id);
+  assert.equal(game.phase, 'FINISHED');
   assert.deepEqual(game.rankings, individual.rankings);
   await stage('final', individual.rankings[0].id);
   game = await active();
@@ -105,6 +105,9 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   await move('finish');
   assert.equal(game.rankings[0].points, 250);
   assert.equal(game.rankings.length, 1);
+  assert.deepEqual((await request(base, '/api/host/state', { cookie })).host.finalTotals, {
+    individual: individual.rankings[0].points, final: 250, combined: individual.rankings[0].points + 250,
+  });
   assert.equal((await request(base, '/api/state', { token: players[0].token })).player.answer.speedBonus, 0);
 });
 
