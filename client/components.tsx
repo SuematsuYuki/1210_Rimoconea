@@ -1,0 +1,124 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { choices, phaseLabels, type Choice, type PublicGame, type RankingEntry } from '../shared/game.js';
+import { api } from './live.js';
+
+export const number = new Intl.NumberFormat('ja-JP');
+
+export function Brand({ name = 'クイズ＄リモコネア' }: { name?: string }) {
+  return <a className="brand" href="/" aria-label={name + ' 参加者画面'}>
+    <span className="brand-mark" aria-hidden="true"><span>＄</span></span><span>{name}</span>
+  </a>;
+}
+
+export function Connection({ connected, synced }: { connected: boolean; synced: boolean }) {
+  const label = connected && synced ? '接続中' : synced ? '再接続中・定期更新' : '同期中';
+  return <span className={'connection ' + (connected && synced ? 'online' : 'offline')} role="status">
+    <span aria-hidden="true" />{label}
+  </span>;
+}
+
+export function Header({ connected, synced, role }: { connected: boolean; synced: boolean; role?: string }) {
+  return <header className="site-header"><div className="header-inner">
+    <Brand />
+    <div className="header-right">{role && <span className="role-label">{role}</span>}
+      <Connection connected={connected} synced={synced} />
+    </div>
+  </div></header>;
+}
+
+export function Phase({ game }: { game: PublicGame }) {
+  return <span className={'phase phase-' + game.phase.toLowerCase()}>{phaseLabels[game.phase]}</span>;
+}
+
+export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
+  return <div className={error ? 'notice error' : 'notice'} role={error ? 'alert' : 'status'}>{children}</div>;
+}
+
+export function JoinCode() {
+  const [url, setUrl] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      try {
+        const result = await api<{ joinUrl: string }>('/api/public/config');
+        if (alive) setUrl(result.joinUrl);
+      } catch {
+        if (alive) setUrl('');
+      }
+    }
+    void load();
+    return () => { alive = false; };
+  }, [retry]);
+  return <div className="join-code">
+    <div className="qr-frame">
+      <img className={loaded ? '' : 'qr-loading'} width="420" height="420"
+        src={'/api/public/qr.png?attempt=' + retry} alt="参加用QRコード"
+        onLoad={() => setLoaded(true)} onError={() => setLoaded(false)} />
+      {!loaded && <button type="button" className="qr-retry" onClick={() => setRetry(retry + 1)}>QRコードを再読込</button>}
+    </div>
+    {url && <a className="join-url" href={url}>{url.replace(/^https?:\/\//, '')}</a>}
+  </div>;
+}
+
+export function QuestionHeading({ game }: { game: PublicGame }) {
+  const question = game.question;
+  if (!question) return null;
+  return <div className="question-heading">
+    <div className="question-meta">
+      <span>第 <strong>{game.questionNumber}</strong> 問 <span className="muted">/ {game.questionCount}</span></span>
+      <span className="gold">{number.format(question.points)} pt</span>
+    </div>
+    <h1>{question.text}</h1>
+  </div>;
+}
+
+export function OptionsPanel({ game, selected, answer, enabled = false, onSelect }: {
+  game: PublicGame; selected?: Choice; answer?: Choice; enabled?: boolean; onSelect?: (choice: Choice) => void;
+}) {
+  if (!game.question) return null;
+  const question = game.question;
+  return <div className="options" role={onSelect ? 'group' : undefined} aria-label={onSelect ? '回答の選択肢' : undefined}>
+    {choices.map((choice) => {
+      const status = game.reveal?.correct === choice ? 'correct' :
+        game.reveal && answer === choice ? 'wrong' : selected === choice ? 'selected' : '';
+      const content = <><span className="choice-id">{choice}</span><span>{question.options[choice]}</span>
+        {status === 'correct' && <span className="choice-status">正解</span>}
+        {status === 'wrong' && <span className="choice-status">不正解</span>}</>;
+      const className = 'option ' + status;
+      return onSelect ?
+        <button type="button" key={choice} className={className} disabled={!enabled}
+          aria-pressed={selected === choice} onClick={() => onSelect(choice)}>{content}</button> :
+        <div key={choice} className={className}>{content}</div>;
+    })}
+  </div>;
+}
+
+export function Distribution({ data }: { data: NonNullable<PublicGame['distribution']> }) {
+  return <div className="distribution" aria-label="回答の分布">
+    {choices.map((choice) => <div className="distribution-row" key={choice}>
+      <span>{choice}</span><span className="bar" aria-hidden="true"><span style={{ width: data[choice].percentage + '%' }} /></span>
+      <span>{data[choice].count}人</span><strong>{data[choice].percentage}%</strong>
+    </div>)}
+  </div>;
+}
+
+export function Ranking({ entries, me }: { entries: RankingEntry[]; me?: string }) {
+  if (!entries.length) return <p className="muted">参加者はまだいません。</p>;
+  return <ol className="ranking">
+    {entries.map((entry) => <li key={entry.id} className={entry.id === me ? 'my-rank' : ''}>
+      <span className="rank-index">{entry.rank}<small>位</small></span>
+      <span className="rank-name">{entry.nickname}</span>
+      <span className="rank-points">{number.format(entry.points)} <small>pt</small></span>
+    </li>)}
+  </ol>;
+}
+
+export function Reveal({ game }: { game: PublicGame }) {
+  if (!game.reveal) return null;
+  return <section className="reveal" role="status" key={game.question?.id}>
+    <div className="reveal-title">正解は <strong>{game.reveal.correct}</strong> <span>{game.question?.options[game.reveal.correct]}</span></div>
+    <p>{game.reveal.explanation}</p>
+  </section>;
+}

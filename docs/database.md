@@ -1,0 +1,69 @@
+# DB設計
+
+[`db/schema.sql`](../db/schema.sql) を起動時に適用する。テーブルは `rimoconea` スキーマに置き、全テーブルで RLS を有効にする。Express はスキーマ所有者のDB接続を使う。
+
+```mermaid
+erDiagram
+    GAMES ||--o{ QUESTIONS : contains
+    GAMES ||--o{ PLAYERS : registers
+    GAMES ||--o{ ANSWERS : records
+    GAMES o|--o| CURRENT_GAME : points_to
+    PLAYERS ||--o{ ANSWERS : submits
+    QUESTIONS ||--o{ ANSWERS : receives
+    GAMES {
+        uuid id PK
+        text name
+        text phase
+        integer revision
+        uuid current_question_id FK
+        timestamptz created_at
+        timestamptz started_at
+        timestamptz finished_at
+    }
+    PLAYERS {
+        uuid id PK
+        uuid game_id FK
+        text nickname
+        text token_hash
+        timestamptz joined_at
+    }
+    QUESTIONS {
+        uuid id PK
+        uuid game_id FK
+        text source_id
+        integer position
+        text text
+        jsonb options
+        char correct_choice
+        integer points
+        text explanation
+        timestamptz opened_at
+        timestamptz revealed_at
+    }
+    ANSWERS {
+        uuid id PK
+        uuid game_id FK
+        uuid player_id FK
+        uuid question_id FK
+        char choice
+        boolean correct
+        integer awarded_points
+        integer response_ms
+        timestamptz answered_at
+    }
+    CURRENT_GAME {
+        boolean singleton PK
+        uuid game_id FK
+    }
+```
+
+| 制約・処理 | 内容 |
+| --- | --- |
+| ゲーム境界 | 複合外部キーで、回答・現在の問題は同じゲームに属することを保証する。 |
+| 一意性 | `answers(player_id, question_id)`、`players(game_id, token_hash)`、`questions(game_id, position)`、`questions(game_id, source_id)`。 |
+| 競合 | `current_game` の単一行を更新ロックし、参加・回答・締切・発表・ゲーム切替を同じ境界で処理する。読み取りは共有ロック下で一貫した状態を得る。 |
+| 回答時刻 | DBの時刻で、`response_ms` は受付開始から保存処理までの経過ミリ秒。CSVの日時はUTC。 |
+| 採点 | `correct` と `awarded_points` は発表までNULL。発表と同じトランザクションで採点し、順位に使う得点は保存済みポイントを合計する。 |
+| 復元と履歴 | 起動時は既存ゲームを再利用。新規作成時はポインターのみを付け替え、終了済みゲームとCSV用の回答を保持する。 |
+
+サーバーには64桁のランダムな参加トークンのSHA-256のみ保存する。トークンが同じ場合は登録を再利用し、ニックネームの重複を許可する。

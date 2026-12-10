@@ -1,0 +1,289 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { choices } from '../shared/game.js';
+import type { Action, Choice, GameHistory, Options, Phase, PlayerView, PublicGame, RankingEntry, Snapshot } from '../shared/game.js';
+import type { Config } from './config.js';
+import type { Database, Queryable } from './db.js';
+import { loadQuestions } from './questions.js';
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+interface GameRow { id: string; name: string; phase: Phase; revision: number; current_question_id: string | null }
+interface QuestionRow {
+  id: string; position: number; text: string; options: Options;
+  points: number; correct_choice: Choice; explanation: string;
+}
+interface RankingRow { id: string; nickname: string; points: number; token_hash: string }
+interface AnswerRow { player_id: string; choice: Choice; correct: boolean | null; awarded_points: number | null }
+
+const transitions: Record<Action, { from: Phase; to: Phase }> = {
+  start: { from: 'WAITING', to: 'QUESTION_READY' },
+  open: { from: 'QUESTION_READY', to: 'QUESTION_OPEN' },
+  close: { from: 'QUESTION_OPEN', to: 'QUESTION_CLOSED' },
+  reveal: { from: 'QUESTION_CLOSED', to: 'ANSWER_REVEALED' },
+  next: { from: 'ANSWER_REVEALED', to: 'QUESTION_READY' },
+  finish: { from: 'ANSWER_REVEALED', to: 'FINISHED' },
+  new: { from: 'FINISHED', to: 'WAITING' },
+};
+
+async function lockCurrent(tx: Queryable, lock: 'UPDATE' | 'SHARE') {
+  const { rows: [pointer] } = await tx.query<{ game_id: string | null }>(
+    `SELECT game_id FROM rimoconea.current_game WHERE singleton FOR ${lock}`,
+  );
+  if (!pointer?.game_id) return null;
+  const { rows: [game] } = await tx.query<GameRow>(
+    'SELECT id, name, phase, revision, current_question_id FROM rimoconea.games WHERE id = $1',
+    [pointer.game_id],
+  );
+  if (!game) throw new Error('Current game is missing');
+  return game;
+}
+
+async function getPlayer(tx: Queryable, gameId: string, token: string) {
+  const { rows: [player] } = await tx.query<{ id: string }>(
+    'SELECT id FROM rimoconea.players WHERE game_id = $1 AND token_hash = $2', [gameId, hashToken(token)],
+  );
+  return player;
+}
+
+interface SnapshotData {
+  publicGame: PublicGame;
+  players: RankingEntry[];
+  entriesByToken: Map<string, RankingEntry>;
+  answers: Map<string, AnswerRow>;
+  distribution: NonNullable<PublicGame['distribution']>;
+  history: GameHistory[];
+}
+
+export class GameService {
+  private cached?: { expires: number; promise: Promise<SnapshotData> };
+
+  constructor(private db: Database, private config: Config) {}
+
+  async initialize() {
+    await this.db.transaction(async (tx) => {
+      if (!await lockCurrent(tx, 'UPDATE')) await this.create(tx, this.config.GAME_NAME);
+    });
+  }
+
+  private async create(tx: Queryable, name: string) {
+    const questions = await loadQuestions(this.config.QUESTION_FILE);
+    const id = randomUUID();
+    await tx.query('INSERT INTO rimoconea.games (id, name) VALUES ($1, $2)', [id, name]);
+    for (const question of questions) {
+      await tx.query(`
+        INSERT INTO rimoconea.questions (id, game_id, source_id, position, text, options, correct_choice, points, explanation)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [randomUUID(), id, question.id, question.order, question.text, question.options, question.correct, question.points,
+        question.explanation]);
+    }
+    await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [id]);
+  }
+
+  async act(input: { action: Action; gameId: string; revision: number; name?: string }) {
+    await this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'UPDATE');
+      if (!game || game.id !== input.gameId || game.revision !== input.revision) {
+        throw new HttpError(409, '進行状況が更新されました。画面を確認してください。');
+      }
+      const transition = transitions[input.action];
+      if (game.phase !== transition.from) throw new HttpError(409, '現在の状態ではこの操作を実行できません。');
+      if (input.action === 'new') {
+        await this.create(tx, input.name ?? this.config.GAME_NAME);
+        return;
+      }
+      let questionId = game.current_question_id;
+      if (input.action === 'start' || input.action === 'next' || input.action === 'finish') {
+        const { rows: [next] } = await tx.query<{ id: string }>(`
+          SELECT id FROM rimoconea.questions
+          WHERE game_id = $1 AND position > COALESCE(
+            (SELECT position FROM rimoconea.questions WHERE id = $2), 0)
+          ORDER BY position LIMIT 1`, [game.id, questionId]);
+        if (input.action === 'finish') {
+          if (next) throw new HttpError(409, '出題が残っています。');
+        } else {
+          if (!next) throw new HttpError(409, '次の問題がありません。');
+          questionId = next.id;
+        }
+      }
+      if (input.action === 'open') {
+        await tx.query('UPDATE rimoconea.questions SET opened_at = clock_timestamp() WHERE id = $1', [questionId]);
+      }
+      if (input.action === 'reveal') {
+        await tx.query(`
+          UPDATE rimoconea.answers AS answer SET
+            correct = answer.choice = question.correct_choice,
+            awarded_points = CASE WHEN answer.choice = question.correct_choice THEN question.points ELSE 0 END
+          FROM rimoconea.questions AS question
+          WHERE question.id = $1 AND answer.question_id = question.id`, [questionId]);
+        await tx.query('UPDATE rimoconea.questions SET revealed_at = clock_timestamp() WHERE id = $1', [questionId]);
+      }
+      await tx.query(`
+        UPDATE rimoconea.games SET phase = $2, revision = revision + 1, current_question_id = $3,
+          started_at = CASE WHEN $2 = 'QUESTION_READY' THEN COALESCE(started_at, clock_timestamp()) ELSE started_at END,
+          finished_at = CASE WHEN $2 = 'FINISHED' THEN clock_timestamp() ELSE finished_at END
+        WHERE id = $1`, [game.id, transition.to, questionId]);
+    });
+    this.cached = undefined;
+  }
+
+  async join(gameId: string, nickname: string, token: string) {
+    const result = await this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'UPDATE');
+      if (game?.id !== gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
+      const existing = await getPlayer(tx, game.id, token);
+      if (existing) return existing;
+      if (game.phase !== 'WAITING') throw new HttpError(409, '新規参加の受付は終了しました。');
+      const id = randomUUID();
+      await tx.query('INSERT INTO rimoconea.players (id, game_id, nickname, token_hash) VALUES ($1, $2, $3, $4)',
+        [id, game.id, nickname, hashToken(token)]);
+      return { id };
+    });
+    this.cached = undefined;
+    return result;
+  }
+
+  async answer(input: { gameId: string; questionId: string; choice: Choice }, token: string) {
+    const result = await this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'UPDATE');
+      if (game?.id !== input.gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
+      const player = await getPlayer(tx, game.id, token);
+      if (!player) throw new HttpError(401, '参加登録を確認してください。');
+      const { rows: [existing] } = await tx.query<{ choice: Choice }>(
+        'SELECT choice FROM rimoconea.answers WHERE player_id = $1 AND question_id = $2', [player.id, input.questionId],
+      );
+      if (existing) {
+        if (existing.choice !== input.choice) throw new HttpError(409, '回答はすでに確定しています。');
+        return { questionId: input.questionId, choice: existing.choice };
+      }
+      if (game.current_question_id !== input.questionId || game.phase !== 'QUESTION_OPEN') {
+        throw new HttpError(409, 'この問題の回答受付は終了しています。');
+      }
+      await tx.query(`
+        WITH stamp AS MATERIALIZED (SELECT clock_timestamp() AS value)
+        INSERT INTO rimoconea.answers (id, game_id, player_id, question_id, choice, response_ms, answered_at)
+        SELECT $1, $2, $3, q.id, $5, LEAST(2147483647,
+          GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (stamp.value - q.opened_at)) * 1000)))::integer, stamp.value
+        FROM rimoconea.questions q CROSS JOIN stamp WHERE q.id = $4`,
+      [randomUUID(), game.id, player.id, input.questionId, input.choice]);
+      return { questionId: input.questionId, choice: input.choice };
+    });
+    this.cached = undefined;
+    return result;
+  }
+
+  private async readSnapshot(): Promise<SnapshotData> {
+    return this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'SHARE');
+      if (!game) throw new Error('Active game was not initialized');
+      const { rows: [question] } = await tx.query<QuestionRow>(
+        'SELECT id, position, text, options, points, correct_choice, explanation FROM rimoconea.questions WHERE id = $1',
+        [game.current_question_id],
+      );
+      const { rows: [{ count }] } = await tx.query<{ count: number }>(
+        'SELECT COUNT(*)::integer AS count FROM rimoconea.questions WHERE game_id = $1', [game.id],
+      );
+      const { rows: ranked } = await tx.query<RankingRow>(`
+        SELECT p.id, p.nickname, p.token_hash, COALESCE(SUM(a.awarded_points), 0)::integer AS points
+        FROM rimoconea.players p LEFT JOIN rimoconea.answers a ON a.player_id = p.id
+        WHERE p.game_id = $1 GROUP BY p.id ORDER BY points DESC, p.joined_at, p.id`, [game.id]);
+      const entriesByToken = new Map<string, RankingEntry>();
+      let rank = 0;
+      const players = ranked.map((row, index) => {
+        if (row.points !== ranked[index - 1]?.points) rank = index + 1;
+        const entry = { id: row.id, nickname: row.nickname, points: row.points, rank };
+        entriesByToken.set(row.token_hash, entry);
+        return entry;
+      });
+      const { rows: answers } = await tx.query<AnswerRow>(
+        'SELECT player_id, choice, correct, awarded_points FROM rimoconea.answers WHERE game_id = $1 AND question_id = $2',
+        [game.id, game.current_question_id],
+      );
+      const { rows: history } = await tx.query<GameHistory>(`
+        SELECT id, name,
+          to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+          to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "finishedAt"
+        FROM rimoconea.games ORDER BY created_at DESC`);
+      const distribution = {
+        A: { count: 0, percentage: 0 }, B: { count: 0, percentage: 0 },
+        C: { count: 0, percentage: 0 }, D: { count: 0, percentage: 0 },
+      };
+      for (const answer of answers) distribution[answer.choice].count++;
+      if (answers.length) {
+        for (const choice of choices) {
+          distribution[choice].percentage = Math.round(distribution[choice].count * 1000 / answers.length) / 10;
+        }
+      }
+      const revealed = game.phase === 'ANSWER_REVEALED' || game.phase === 'FINISHED';
+      return {
+        players, entriesByToken, distribution, history,
+        answers: new Map(answers.map((answer) => [answer.player_id, answer])),
+        publicGame: {
+          id: game.id, name: game.name, phase: game.phase, revision: game.revision,
+          question: question ? {
+            id: question.id, order: question.position, text: question.text, options: question.options, points: question.points,
+          } : null,
+          questionNumber: question?.position ?? 0,
+          questionCount: count,
+          playerCount: players.length,
+          answeredCount: answers.length,
+          distribution: game.phase === 'QUESTION_CLOSED' || revealed ? distribution : null,
+          reveal: revealed && question ? { correct: question.correct_choice, explanation: question.explanation } : null,
+          rankings: revealed ? players : null,
+        },
+      };
+    });
+  }
+
+  async snapshot(token?: string, host = false): Promise<Snapshot> {
+    if (!this.cached || this.cached.expires < Date.now()) {
+      const entry = { expires: Date.now() + 2_000, promise: this.readSnapshot() };
+      this.cached = entry;
+      entry.promise.catch(() => { if (this.cached === entry) this.cached = undefined; });
+    }
+    const data = await this.cached.promise;
+    if (host) {
+      return { game: data.publicGame, host: { players: data.players, distribution: data.distribution, history: data.history } };
+    }
+    if (!token) return { game: data.publicGame };
+    const entry = data.entriesByToken.get(hashToken(token));
+    const answer = entry ? data.answers.get(entry.id) : undefined;
+    const question = data.publicGame.question;
+    const player: PlayerView | null = entry ? {
+      id: entry.id, nickname: entry.nickname, points: entry.points,
+      rank: data.publicGame.phase === 'FINISHED' ? entry.rank : null,
+      answer: answer && question ? {
+        questionId: question.id, choice: answer.choice, correct: answer.correct, points: answer.awarded_points,
+      } : null,
+    } : null;
+    return { game: data.publicGame, player };
+  }
+
+  async csv(gameId: string) {
+    const { rows: [game] } = await this.db.query('SELECT id FROM rimoconea.games WHERE id = $1', [gameId]);
+    if (!game) throw new HttpError(404, 'ゲームが見つかりません。');
+    const { rows } = await this.db.query<Record<string, string | number | boolean | null>>(`
+      SELECT a.game_id, a.player_id, p.nickname, q.source_id, q.position, q.text, a.choice,
+        a.correct, a.awarded_points, a.response_ms,
+        to_char(a.answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS answered_at_utc
+      FROM rimoconea.answers a
+      JOIN rimoconea.players p ON p.id = a.player_id
+      JOIN rimoconea.questions q ON q.id = a.question_id
+      WHERE a.game_id = $1 ORDER BY q.position, a.answered_at, a.id`, [gameId]);
+    const header = ['game_id', 'player_id', 'nickname', 'source_id', 'position', 'text', 'choice',
+      'correct', 'awarded_points', 'response_ms', 'answered_at_utc'];
+    return '\uFEFF' + [header.join(','), ...rows.map((row) => header.map((key) => csvCell(row[key])).join(','))]
+      .join('\r\n') + '\r\n';
+  }
+}
+
+function csvCell(value: string | number | boolean | null) {
+  let text = value === null ? '' : String(value);
+  if (typeof value === 'string' && /^[\s\uFEFF]*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(value)) text = "'" + text;
+  return '"' + text.replaceAll('"', '""') + '"';
+}

@@ -1,0 +1,84 @@
+CREATE SCHEMA IF NOT EXISTS rimoconea;
+
+CREATE TABLE IF NOT EXISTS rimoconea.games (
+  id uuid PRIMARY KEY,
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
+  phase text NOT NULL DEFAULT 'WAITING'
+    CHECK (phase IN ('WAITING', 'QUESTION_READY', 'QUESTION_OPEN', 'QUESTION_CLOSED', 'ANSWER_REVEALED', 'FINISHED')),
+  revision integer NOT NULL DEFAULT 0 CHECK (revision >= 0),
+  current_question_id uuid,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  started_at timestamptz,
+  finished_at timestamptz,
+  CHECK ((phase = 'WAITING') = (current_question_id IS NULL)),
+  CHECK ((phase = 'WAITING') = (started_at IS NULL)),
+  CHECK ((phase = 'FINISHED') = (finished_at IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS rimoconea.questions (
+  id uuid PRIMARY KEY,
+  game_id uuid NOT NULL REFERENCES rimoconea.games(id),
+  source_id text NOT NULL,
+  position integer NOT NULL CHECK (position > 0),
+  text text NOT NULL,
+  options jsonb NOT NULL CHECK (jsonb_typeof(options) = 'object' AND options ?& ARRAY['A','B','C','D']),
+  correct_choice char(1) NOT NULL CHECK (correct_choice IN ('A','B','C','D')),
+  points integer NOT NULL CHECK (points BETWEEN 1 AND 1000000),
+  explanation text NOT NULL,
+  opened_at timestamptz,
+  revealed_at timestamptz,
+  UNIQUE (game_id, id),
+  UNIQUE (game_id, source_id),
+  UNIQUE (game_id, position)
+);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'games_current_question_fk'
+      AND conrelid = 'rimoconea.games'::regclass) THEN
+    ALTER TABLE rimoconea.games ADD CONSTRAINT games_current_question_fk
+      FOREIGN KEY (id, current_question_id) REFERENCES rimoconea.questions(game_id, id);
+  END IF;
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS rimoconea.players (
+  id uuid PRIMARY KEY,
+  game_id uuid NOT NULL REFERENCES rimoconea.games(id),
+  nickname text NOT NULL CHECK (char_length(nickname) BETWEEN 1 AND 24),
+  token_hash text NOT NULL CHECK (char_length(token_hash) = 64),
+  joined_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (game_id, id),
+  UNIQUE (game_id, token_hash)
+);
+
+CREATE TABLE IF NOT EXISTS rimoconea.answers (
+  id uuid PRIMARY KEY,
+  game_id uuid NOT NULL REFERENCES rimoconea.games(id),
+  player_id uuid NOT NULL,
+  question_id uuid NOT NULL,
+  choice char(1) NOT NULL CHECK (choice IN ('A','B','C','D')),
+  correct boolean,
+  awarded_points integer CHECK (awarded_points >= 0),
+  response_ms integer NOT NULL CHECK (response_ms >= 0),
+  answered_at timestamptz NOT NULL,
+  FOREIGN KEY (game_id, player_id) REFERENCES rimoconea.players(game_id, id),
+  FOREIGN KEY (game_id, question_id) REFERENCES rimoconea.questions(game_id, id),
+  UNIQUE (player_id, question_id),
+  CHECK ((correct IS NULL) = (awarded_points IS NULL)),
+  CHECK (awarded_points IS NULL OR (correct AND awarded_points > 0) OR (NOT correct AND awarded_points = 0))
+);
+
+CREATE INDEX IF NOT EXISTS answers_game_question ON rimoconea.answers(game_id, question_id);
+
+CREATE TABLE IF NOT EXISTS rimoconea.current_game (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  game_id uuid REFERENCES rimoconea.games(id)
+);
+INSERT INTO rimoconea.current_game (singleton) VALUES (true) ON CONFLICT DO NOTHING;
+
+ALTER TABLE rimoconea.games ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.questions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.players ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.answers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.current_game ENABLE ROW LEVEL SECURITY;
