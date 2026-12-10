@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { choices, phaseLabels, type Choice, type PublicGame, type RankingEntry } from '../shared/game.js';
+import { choices, maxSpeedBonus, phaseLabels, type Choice, type PublicGame, type RankingEntry } from '../shared/game.js';
 import { api } from './live.js';
 
 export const number = new Intl.NumberFormat('ja-JP');
@@ -75,10 +75,13 @@ export function JoinCode({ interactive = true }: { interactive?: boolean }) {
 export function QuestionHeading({ game }: { game: PublicGame }) {
   const question = game.question;
   if (!question) return null;
+  const bonus = game.speedBonusEnabled ? maxSpeedBonus(question.points) : 0;
   return <div className="question-heading">
     <div className="question-meta">
       <span>第 <strong>{game.questionNumber}</strong> 問 <span className="muted">/ {game.questionCount}</span></span>
-      <span className="gold">{number.format(question.points)} pt</span>
+      <span className="gold question-points">{number.format(question.points)} pt
+        {bonus > 0 && <small>速度ボーナス 最大 +{number.format(bonus)} pt</small>}
+      </span>
     </div>
     <h1>{question.text}</h1>
   </div>;

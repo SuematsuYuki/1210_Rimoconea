@@ -61,6 +61,7 @@ erDiagram
         char choice
         boolean correct
         integer awarded_points
+        integer speed_bonus
         integer response_ms
         timestamptz answered_at
     }
@@ -95,8 +96,8 @@ erDiagram
 | ゲーム境界 | 複合外部キーで、回答・現在の問題は同じゲームに属することを保証する。 |
 | 一意性 | `answers(player_id, question_id)`、`players(game_id, token_hash)`、`questions(game_id, position)`、`questions(game_id, source_id)`。 |
 | 競合 | `current_game` の単一行を更新ロックし、参加・回答・締切・発表・ゲーム切替を同じ境界で処理する。読み取りは共有ロック下で一貫した状態を得る。 |
-| 回答時刻 | DBの時刻で、`response_ms` は受付開始から保存処理までの経過ミリ秒。CSVの日時はUTC。 |
-| 採点 | `correct` と `awarded_points` は発表までNULL。発表と同じトランザクションで採点し、順位に使う得点は保存済みポイントを合計する。 |
+| 回答時刻 | DBの時刻で、`response_ms` は受付開始から回答受信までの経過ミリ秒。速度ボーナスの対象の問題で会場投票により受付を中断した場合は、投票締切を計測の起点とする。CSVの日時はUTC。 |
+| 採点 | `correct`、`awarded_points` と `speed_bonus` は発表と同じトランザクションで保存する。個人戦では基本点の20%を上限とし、30秒までの残り時間の割合を掛けて小数点以下を切り上げる。順位は保存済みポイントの合計から求める。導入前に採点された回答の速度ボーナスはNULLのまま。 |
 | 復元と履歴 | 起動時は既存ゲームを再利用。新規作成時はポインターのみを付け替え、終了済みゲームとCSV用の回答を保持する。 |
 | 会場音響 | ゲーム単位でBGMのオン・オフ、音量、心音の状態を保存。心音の停止は発表時のトランザクションで行う。 |
 | ライフライン | ゲームID・種別の一意制約で各種1回。会場投票は `audience_votes` に保存し、通常回答と同じロックの下で確定する。 |

@@ -1,5 +1,5 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import { canJoinGame, canPlayHeartbeat, choices } from '../shared/game.js';
+import { canJoinGame, canPlayHeartbeat, choices, maxSpeedBonus, speedBonusWindowMs } from '../shared/game.js';
 import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, QuestionDraft, QuestionTarget, RankingEntry, Snapshot, SoundSettings, Stage } from '../shared/game.js';
 import type { Config } from './config.js';
 import type { Database, Queryable } from './db.js';
@@ -17,13 +17,14 @@ interface GameRow {
   id: string; name: string; phase: Phase; revision: number; current_question_id: string | null;
   bgm_enabled: boolean; sound_volume: number; heartbeat_enabled: boolean;
   stage: Stage; source_game_id: string | null; finalist_id: string | null; question_revision: number;
+  speed_bonus_enabled: boolean;
 }
 interface QuestionRow {
   id: string; position: number; text: string; options: Options;
   points: number; correct_choice: Choice; explanation: string;
 }
 interface RankingRow { id: string; nickname: string; points: number; token_hash: string }
-interface AnswerRow { player_id: string; choice: Choice; correct: boolean | null; awarded_points: number | null }
+interface AnswerRow { player_id: string; choice: Choice; correct: boolean | null; awarded_points: number | null; speed_bonus: number | null }
 interface LifelineRow {
   question_id: string; kind: LifelineKind; eliminated: Choice[] | null; hint: string | null; closed_at: Date | null;
 }
@@ -46,7 +47,7 @@ async function lockCurrent(tx: Queryable, lock: 'UPDATE' | 'SHARE') {
   if (!pointer?.game_id) return null;
   const { rows: [game] } = await tx.query<GameRow>(
     `SELECT id, name, phase, revision, current_question_id, bgm_enabled, sound_volume, heartbeat_enabled,
-      stage, source_game_id, finalist_id, question_revision
+      stage, source_game_id, finalist_id, question_revision, speed_bonus_enabled
      FROM rimoconea.games WHERE id = $1`,
     [pointer.game_id],
   );
@@ -257,12 +258,23 @@ export class GameService {
         await tx.query('UPDATE rimoconea.questions SET opened_at = clock_timestamp() WHERE id = $1', [questionId]);
       }
       if (input.action === 'reveal') {
+        const { rows: [question] } = await tx.query<{ points: number }>(
+          'SELECT points FROM rimoconea.questions WHERE id = $1', [questionId],
+        );
+        const cap = game.stage === 'INDIVIDUAL' && game.speed_bonus_enabled ? maxSpeedBonus(question.points) : 0;
         await tx.query(`
+          WITH scores AS (
+            SELECT a.id, a.choice = q.correct_choice AS correct, q.points,
+              CASE WHEN a.choice = q.correct_choice
+                THEN (($2::bigint * GREATEST(0, $3::integer - a.response_ms) + $3::integer - 1) / $3::integer)::integer
+                ELSE 0 END AS bonus
+            FROM rimoconea.answers a JOIN rimoconea.questions q ON q.id = a.question_id
+            WHERE q.id = $1
+          )
           UPDATE rimoconea.answers AS answer SET
-            correct = answer.choice = question.correct_choice,
-            awarded_points = CASE WHEN answer.choice = question.correct_choice THEN question.points ELSE 0 END
-          FROM rimoconea.questions AS question
-          WHERE question.id = $1 AND answer.question_id = question.id`, [questionId]);
+            correct = scores.correct, speed_bonus = scores.bonus,
+            awarded_points = CASE WHEN scores.correct THEN scores.points + scores.bonus ELSE 0 END
+          FROM scores WHERE answer.id = scores.id`, [questionId, cap, speedBonusWindowMs]);
         await tx.query('UPDATE rimoconea.questions SET revealed_at = clock_timestamp() WHERE id = $1', [questionId]);
       }
       await tx.query(`
@@ -304,6 +316,9 @@ export class GameService {
         if (!audience.closed_at) {
           await tx.query(`UPDATE rimoconea.lifelines SET closed_at = clock_timestamp() WHERE game_id = $1 AND kind = 'audience'`,
             [game.id]);
+          if (game.phase === 'QUESTION_OPEN' && game.stage === 'INDIVIDUAL' && game.speed_bonus_enabled) {
+            await tx.query('UPDATE rimoconea.questions SET opened_at = clock_timestamp() WHERE id = $1', [game.current_question_id]);
+          }
         }
         return;
       }
@@ -377,6 +392,9 @@ export class GameService {
 
   async answer(input: { gameId: string; questionId: string; choice: Choice }, actor: { token: string } | { host: true }) {
     const result = await this.db.transaction(async (tx) => {
+      const { rows: [receipt] } = await tx.query<{ received_at: string }>(
+        'SELECT clock_timestamp()::text AS received_at',
+      );
       const game = await lockCurrent(tx, 'UPDATE');
       if (game?.id !== input.gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
       const player = 'token' in actor ? await getPlayer(tx, game.id, actor.token) :
@@ -399,13 +417,15 @@ export class GameService {
       if (lifelines.some((row) => row.question_id === input.questionId && row.eliminated?.includes(input.choice))) {
         throw new HttpError(409, '公開中の選択肢から回答してください。');
       }
-      await tx.query(`
-        WITH stamp AS MATERIALIZED (SELECT clock_timestamp() AS value)
+      const { rows: [saved] } = await tx.query(`
+        WITH stamp AS (SELECT $6::timestamptz AS value)
         INSERT INTO rimoconea.answers (id, game_id, player_id, question_id, choice, response_ms, answered_at)
         SELECT $1, $2, $3, q.id, $5, LEAST(2147483647,
           GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (stamp.value - q.opened_at)) * 1000)))::integer, stamp.value
-        FROM rimoconea.questions q CROSS JOIN stamp WHERE q.id = $4`,
-      [randomUUID(), game.id, player.id, input.questionId, input.choice]);
+        FROM rimoconea.questions q CROSS JOIN stamp WHERE q.id = $4 AND q.opened_at <= stamp.value
+        RETURNING id`,
+      [randomUUID(), game.id, player.id, input.questionId, input.choice, receipt.received_at]);
+      if (!saved) throw new HttpError(409, '回答受付が始まってから送信してください。');
       return { questionId: input.questionId, choice: input.choice };
     });
     this.cached = undefined;
@@ -435,7 +455,7 @@ export class GameService {
       const finalist = game.finalist_id ? entries.find((entry) => entry.id === game.finalist_id) : undefined;
       const players = finalist ? [{ ...finalist, rank: 1 }] : entries;
       const { rows: answers } = await tx.query<AnswerRow>(
-        'SELECT player_id, choice, correct, awarded_points FROM rimoconea.answers WHERE game_id = $1 AND question_id = $2',
+        'SELECT player_id, choice, correct, awarded_points, speed_bonus FROM rimoconea.answers WHERE game_id = $1 AND question_id = $2',
         [game.id, game.current_question_id],
       );
       const { rows: history } = await tx.query<GameHistory>(`
@@ -460,6 +480,7 @@ export class GameService {
         publicGame: {
           id: game.id, name: game.name, phase: game.phase, revision: game.revision,
           stage: game.stage, finalist: finalist ? { nickname: finalist.nickname } : null,
+          speedBonusEnabled: game.stage === 'INDIVIDUAL' && game.speed_bonus_enabled,
           sound: { bgm: game.bgm_enabled, volume: game.sound_volume, heartbeat: game.heartbeat_enabled },
           lifelines: {
             used: lifelines.map((row) => row.kind),
@@ -506,6 +527,7 @@ export class GameService {
       audienceVote: data.votes.get(entry.id) ?? null,
       answer: answer && question ? {
         questionId: question.id, choice: answer.choice, correct: answer.correct, points: answer.awarded_points,
+        speedBonus: answer.speed_bonus,
       } : null,
     } : null;
     return { game: data.publicGame, player };
@@ -517,13 +539,13 @@ export class GameService {
     const { rows } = await this.db.query<Record<string, string | number | boolean | null>>(`
       SELECT a.game_id, a.player_id, p.nickname, q.source_id, q.position, q.text, a.choice,
         a.correct, a.awarded_points, a.response_ms,
-        to_char(a.answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS answered_at_utc
+        to_char(a.answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS answered_at_utc, a.speed_bonus
       FROM rimoconea.answers a
       JOIN rimoconea.players p ON p.id = a.player_id
       JOIN rimoconea.questions q ON q.id = a.question_id
       WHERE a.game_id = $1 ORDER BY q.position, a.answered_at, a.id`, [gameId]);
     const header = ['game_id', 'player_id', 'nickname', 'source_id', 'position', 'text', 'choice',
-      'correct', 'awarded_points', 'response_ms', 'answered_at_utc'];
+      'correct', 'awarded_points', 'response_ms', 'answered_at_utc', 'speed_bonus'];
     return '\uFEFF' + [header.join(','), ...rows.map((row) => header.map((key) => csvCell(row[key])).join(','))]
       .join('\r\n') + '\r\n';
   }

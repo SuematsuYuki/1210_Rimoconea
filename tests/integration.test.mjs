@@ -172,12 +172,14 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     await request(base, '/api/host/sound', { cookie, body: { gameId: game.id, revision: game.revision, heartbeat: true }, status: 409 });
     const correct = (await state(alice)).player;
     assert.equal(correct.answer.correct, true);
-    assert.equal(correct.points, 100);
+    assert.ok(correct.answer.speedBonus > 0 && correct.answer.speedBonus <= 20);
+    assert.equal(correct.points, 100 + correct.answer.speedBonus);
     const incorrect = (await state(bob)).player;
     assert.equal(incorrect.answer.correct, false);
     assert.equal(incorrect.points, 0);
     assert.deepEqual(game.rankings.map((entry) => entry.rank), [1, 2, 2]);
     await act(base, cookie, game, 'finish', 409);
+    let bobPoints;
     for (let round = 2; round <= game.questionCount; round++) {
       for (const action of ['next', 'open', 'close', 'reveal']) {
         await act(base, cookie, game, action);
@@ -187,6 +189,11 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
             token: bob, body: { gameId: game.id, questionId: game.question.id, choice: 'A' },
           });
         }
+        if (round === 2 && action === 'reveal') {
+          const result = (await state(bob)).player;
+          assert.ok(result.answer.speedBonus > 0 && result.answer.speedBonus <= 40);
+          bobPoints = 200 + result.answer.speedBonus;
+        }
       }
     }
     await act(base, cookie, game, 'next', 409);
@@ -194,7 +201,7 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     game = (await state()).game;
     assert.equal(game.phase, 'FINISHED');
     assert.equal((await state(bob)).player.rank, 1);
-    assert.equal((await state(bob)).player.points, 200);
+    assert.equal((await state(bob)).player.points, bobPoints);
     await request(base, '/api/player/join', { token: newToken(), body: { gameId: game.id, nickname: '試合後' }, status: 409 });
     await act(base, cookie, game, 'new');
     game = (await state(alice)).game;
@@ -206,7 +213,8 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     const csv = await past.text();
     assert.equal(csv.trim().split('\r\n').length, 4);
     assert.match(csv, /"'=テスト"/);
-    assert.match(csv, /"B","true","100","\d+","\d{4}-/);
+    assert.ok(csv.includes(`"B","true","${correct.points}"`));
+    assert.match(csv.split('\r\n')[0], /,speed_bonus$/);
   });
 });
 

@@ -98,6 +98,7 @@ function AnswerQuestion({ game, player, token, synced, refresh }: {
   const [confirmed, setConfirmed] = useState<Choice>();
   const [error, setError] = useState('');
   const saved = player.answer?.choice ?? confirmed;
+  const speedBonus = player.answer?.speedBonus ?? 0;
   const eliminated = game.lifelines?.eliminated ?? [];
   const retry = pending && !eliminated.includes(pending) ? pending : undefined;
   const candidate = retry ?? selection;
@@ -145,7 +146,11 @@ function AnswerQuestion({ game, player, token, synced, refresh }: {
       <Reveal game={game} />
       <div className={'answer-result ' + (player.answer?.correct === true ? 'correct' : player.answer ? 'wrong' : '')}
         role="status">
-        {player.answer ? <><strong>{player.answer.correct ? '正解' : '不正解'}</strong> +{number.format(player.answer.points ?? 0)} pt</> :
+        {player.answer ? <>
+          <strong>{player.answer.correct ? '正解' : '不正解'}</strong> +{number.format(player.answer.points ?? 0)} pt
+          {player.answer.correct && game.speedBonusEnabled && speedBonus > 0 &&
+            <span className="speed-points">（速度ボーナス +{number.format(speedBonus)} pt）</span>}
+        </> :
           'この問題は未回答でした。'}
       </div>
     </>}

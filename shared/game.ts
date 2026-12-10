@@ -6,6 +6,12 @@ export type Action = 'start' | 'open' | 'close' | 'reveal' | 'next' | 'finish' |
 export type Options = Record<Choice, string>;
 export type Stage = 'INDIVIDUAL' | 'FINAL';
 export type QuestionTarget = 'current' | 'final';
+export const speedBonusWindowMs = 30_000;
+
+export function maxSpeedBonus(points: number) {
+  return Math.floor(points / 5);
+}
+
 export type DistributionData = Record<Choice, { count: number; percentage: number }>;
 export const lifelineKinds = ['narrow', 'audience', 'hint'] as const;
 export type LifelineKind = typeof lifelineKinds[number];
@@ -73,6 +79,7 @@ export interface PublicGame {
   name: string;
   phase: Phase;
   stage: Stage;
+  speedBonusEnabled: boolean;
   finalist: { nickname: string } | null;
   revision: number;
   sound: SoundSettings;
@@ -94,7 +101,7 @@ export interface PlayerView {
   rank: number | null;
   canAnswer: boolean;
   audienceVote: Choice | null;
-  answer: { questionId: string; choice: Choice; correct: boolean | null; points: number | null } | null;
+  answer: { questionId: string; choice: Choice; correct: boolean | null; points: number | null; speedBonus: number | null } | null;
 }
 
 export interface GameHistory {

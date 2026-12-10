@@ -136,10 +136,16 @@ try {
     }
     await move('close');
     await move('reveal');
-    players.forEach((player) => {
-      if (player.choice === game.reveal.correct) player.points += question.points;
+    await Promise.all(players.map(async (player) => {
+      const result = (await request(base, '/api/state', { token: player.token })).player.answer;
+      const correct = player.choice === game.reveal.correct;
+      const bonus = result.speedBonus ?? 0;
+      assert.equal(result.correct, correct);
+      assert.ok(bonus >= 0 && bonus <= (correct && game.speedBonusEnabled ? Math.floor(question.points / 5) : 0));
+      assert.equal(result.points, correct ? question.points + bonus : 0);
+      player.points += result.points;
       assert.equal(game.rankings.find((entry) => entry.id === player.id)?.points, player.points);
-    });
+    }));
     console.info(`round ${round}/${questionCount}: ${playerCount} answers; elapsed ${Math.round((performance.now() - started) / 1000)}s`);
     const wait = started + duration * round / questionCount - performance.now();
     if (wait > 0) await delay(wait);

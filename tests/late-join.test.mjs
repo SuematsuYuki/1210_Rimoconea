@@ -35,7 +35,9 @@ test('途中参加は出題中・回答受付中・締切後・発表後に可�
   await move('reveal');
   const carol = newToken();
   await join(carol, '発表後の参加者');
-  assert.equal((await state(alice)).player.points, 100);
+  const result = (await state(alice)).player;
+  assert.ok(result.answer.speedBonus > 0);
+  assert.equal(result.points, 100 + result.answer.speedBonus);
   assert.equal((await state(bob)).player.points, 0);
   assert.equal((await state(carol)).player.answer, null);
   assert.equal((await state()).game.playerCount, 4);
@@ -44,5 +46,5 @@ test('途中参加は出題中・回答受付中・締切後・発表後に可�
   await submit(bob, 'A');
   await submit(carol, 'A');
   assert.equal((await state()).game.answeredCount, 2);
-  assert.equal((await state(alice)).player.points, 100);
+  assert.equal((await state(alice)).player.points, result.points);
 });

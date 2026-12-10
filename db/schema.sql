@@ -26,6 +26,17 @@ ALTER TABLE rimoconea.games
   ADD COLUMN IF NOT EXISTS final_questions jsonb CHECK (jsonb_typeof(final_questions) = 'array'),
   ADD COLUMN IF NOT EXISTS archived_at timestamptz;
 
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'rimoconea' AND table_name = 'games' AND column_name = 'speed_bonus_enabled') THEN
+    ALTER TABLE rimoconea.games ADD COLUMN speed_bonus_enabled boolean NOT NULL DEFAULT false;
+    UPDATE rimoconea.games SET speed_bonus_enabled = true WHERE stage = 'INDIVIDUAL' AND phase = 'WAITING';
+    ALTER TABLE rimoconea.games ALTER COLUMN speed_bonus_enabled SET DEFAULT true;
+  END IF;
+END
+$$;
+
 CREATE TABLE IF NOT EXISTS rimoconea.questions (
   id uuid PRIMARY KEY,
   game_id uuid NOT NULL REFERENCES rimoconea.games(id),
@@ -94,6 +105,9 @@ CREATE TABLE IF NOT EXISTS rimoconea.answers (
 );
 
 CREATE INDEX IF NOT EXISTS answers_game_question ON rimoconea.answers(game_id, question_id);
+
+ALTER TABLE rimoconea.answers ADD COLUMN IF NOT EXISTS speed_bonus integer
+  CHECK (speed_bonus IS NULL OR (awarded_points IS NOT NULL AND speed_bonus BETWEEN 0 AND awarded_points));
 
 CREATE TABLE IF NOT EXISTS rimoconea.lifelines (
   game_id uuid NOT NULL REFERENCES rimoconea.games(id),

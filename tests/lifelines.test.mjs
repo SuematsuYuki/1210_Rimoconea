@@ -59,7 +59,9 @@ test('司会者がライフラインを選び、投票と採点は独立して�
   game = await state();
   await act(fixture.base, cookie, game, 'reveal');
   game = await state();
-  assert.equal(game.rankings[0].points, 100);
+  const result = await request(fixture.base, '/api/state', { token });
+  assert.ok(result.player.answer.speedBonus > 0);
+  assert.equal(game.rankings[0].points, 100 + result.player.answer.speedBonus);
   await act(fixture.base, cookie, game, 'next');
   game = await state();
   assert.deepEqual(game.lifelines.eliminated, []);

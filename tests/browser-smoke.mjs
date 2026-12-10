@@ -159,7 +159,11 @@ try {
   await screen.getByText('正解は', { exact: false }).waitFor();
   await alice.locator('.answer-result.correct').getByText('正解', { exact: true }).waitFor();
   await bob.locator('.answer-result.wrong').getByText('不正解', { exact: true }).waitFor();
-  assert.match(await alice.locator('.score').textContent(), /100/);
+  const speedPoints = alice.locator('.speed-points');
+  await speedPoints.waitFor();
+  const bonus = Number((await speedPoints.textContent()).match(/\+(\d+)/)[1]);
+  assert.ok(bonus > 0 && bonus <= 20);
+  assert.match(await alice.locator('.score').textContent(), new RegExp(String(100 + bonus)));
   assert.match(await bob.locator('.score').textContent(), /0/);
   await checkWidth(screen);
   await checkWidth(bob);
