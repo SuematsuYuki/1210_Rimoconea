@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { canPlayHeartbeat, choices } from '../shared/game.js';
-import type { Action, Choice, GameHistory, Options, Phase, PlayerView, PublicGame, RankingEntry, Snapshot, SoundSettings } from '../shared/game.js';
+import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, RankingEntry, Snapshot, SoundSettings } from '../shared/game.js';
 import type { Config } from './config.js';
 import type { Database, Queryable } from './db.js';
 import { loadQuestions } from './questions.js';
@@ -23,6 +23,10 @@ interface QuestionRow {
 }
 interface RankingRow { id: string; nickname: string; points: number; token_hash: string }
 interface AnswerRow { player_id: string; choice: Choice; correct: boolean | null; awarded_points: number | null }
+interface LifelineRow {
+  question_id: string; kind: LifelineKind; eliminated: Choice[] | null; hint: string | null; closed_at: Date | null;
+}
+interface VoteRow { player_id: string; choice: Choice }
 
 const transitions: Record<Action, { from: Phase; to: Phase }> = {
   start: { from: 'WAITING', to: 'QUESTION_READY' },
@@ -55,11 +59,37 @@ async function getPlayer(tx: Queryable, gameId: string, token: string) {
   return player;
 }
 
+async function readLifelines(tx: Queryable, gameId: string) {
+  const { rows } = await tx.query<LifelineRow>(
+    'SELECT question_id, kind, eliminated, hint, closed_at FROM rimoconea.lifelines WHERE game_id = $1', [gameId],
+  );
+  return rows;
+}
+
+function audiencePoll(rows: LifelineRow[], questionId: string | null) {
+  return rows.find((row) => row.question_id === questionId && row.kind === 'audience');
+}
+
+function distributionFor(rows: { choice: Choice }[]): DistributionData {
+  const distribution: DistributionData = {
+    A: { count: 0, percentage: 0 }, B: { count: 0, percentage: 0 },
+    C: { count: 0, percentage: 0 }, D: { count: 0, percentage: 0 },
+  };
+  for (const row of rows) distribution[row.choice].count++;
+  if (rows.length) {
+    for (const choice of choices) {
+      distribution[choice].percentage = Math.round(distribution[choice].count * 1000 / rows.length) / 10;
+    }
+  }
+  return distribution;
+}
+
 interface SnapshotData {
   publicGame: PublicGame;
   players: RankingEntry[];
   entriesByToken: Map<string, RankingEntry>;
   answers: Map<string, AnswerRow>;
+  votes: Map<string, Choice>;
   distribution: NonNullable<PublicGame['distribution']>;
   history: GameHistory[];
 }
@@ -97,6 +127,10 @@ export class GameService {
       }
       const transition = transitions[input.action];
       if (game.phase !== transition.from) throw new HttpError(409, '現在の状態ではこの操作を実行できません。');
+      if (game.current_question_id && ['open', 'close'].includes(input.action)) {
+        const poll = audiencePoll(await readLifelines(tx, game.id), game.current_question_id);
+        if (poll && !poll.closed_at) throw new HttpError(409, '会場投票を締め切ってください。');
+      }
       if (input.action === 'new') {
         await this.create(tx, input.name ?? this.config.GAME_NAME);
         return;
@@ -152,6 +186,75 @@ export class GameService {
     this.cached = undefined;
   }
 
+  async useLifeline(input: { gameId: string; revision: number; kind: LifelineKind | 'closeAudience'; hint?: string }) {
+    await this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'UPDATE');
+      if (!game || game.id !== input.gameId || game.revision !== input.revision || !game.current_question_id ||
+        (game.phase !== 'QUESTION_READY' && game.phase !== 'QUESTION_OPEN')) {
+        throw new HttpError(409, '現在はライフラインを操作できません。');
+      }
+      const rows = await readLifelines(tx, game.id);
+      const audience = audiencePoll(rows, game.current_question_id);
+      if (input.kind === 'closeAudience') {
+        if (!audience) throw new HttpError(409, '会場投票は開始されていません。');
+        if (!audience.closed_at) {
+          await tx.query(`UPDATE rimoconea.lifelines SET closed_at = clock_timestamp() WHERE game_id = $1 AND kind = 'audience'`,
+            [game.id]);
+        }
+        return;
+      }
+      if (rows.some((row) => row.kind === input.kind)) throw new HttpError(409, 'このライフラインは使用済みです。');
+      if (audience && !audience.closed_at) throw new HttpError(409, '会場投票を締め切ってください。');
+      const { rows: [answer] } = await tx.query(
+        'SELECT 1 FROM rimoconea.answers WHERE game_id = $1 AND question_id = $2 LIMIT 1', [game.id, game.current_question_id],
+      );
+      if (answer) throw new HttpError(409, 'この問題には回答済みの参加者がいます。');
+      let eliminated: Choice[] | null = null;
+      if (input.kind === 'narrow') {
+        const { rows: [question] } = await tx.query<{ correct_choice: Choice }>(
+          'SELECT correct_choice FROM rimoconea.questions WHERE id = $1', [game.current_question_id],
+        );
+        const wrong = choices.filter((choice) => choice !== question.correct_choice);
+        wrong.splice(randomInt(wrong.length), 1);
+        eliminated = wrong;
+      }
+      await tx.query(`
+        INSERT INTO rimoconea.lifelines (game_id, question_id, kind, eliminated, hint)
+        VALUES ($1, $2, $3, $4, $5)`, [game.id, game.current_question_id, input.kind, eliminated, input.hint ?? null]);
+    });
+    this.cached = undefined;
+  }
+
+  async audienceVote(input: { gameId: string; questionId: string; choice: Choice }, token: string) {
+    const result = await this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'UPDATE');
+      if (game?.id !== input.gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
+      const player = await getPlayer(tx, game.id, token);
+      if (!player) throw new HttpError(401, '参加登録を確認してください。');
+      const params = [game.id, input.questionId, player.id];
+      const { rows: [vote] } = await tx.query<{ choice: Choice }>(`
+        SELECT choice FROM rimoconea.audience_votes WHERE game_id = $1 AND question_id = $2 AND player_id = $3`, params);
+      if (vote) {
+        if (vote.choice !== input.choice) throw new HttpError(409, '投票はすでに確定しています。');
+        return vote;
+      }
+      const rows = await readLifelines(tx, game.id);
+      const poll = audiencePoll(rows, game.current_question_id);
+      if (game.current_question_id !== input.questionId || !poll || poll.closed_at) {
+        throw new HttpError(409, 'この問題の会場投票は受付中ではありません。');
+      }
+      if (rows.some((row) => row.question_id === input.questionId && row.eliminated?.includes(input.choice))) {
+        throw new HttpError(409, '公開中の選択肢から投票してください。');
+      }
+      await tx.query(`
+        INSERT INTO rimoconea.audience_votes (game_id, question_id, player_id, choice) VALUES ($1, $2, $3, $4)`,
+        [...params, input.choice]);
+      return { choice: input.choice };
+    });
+    this.cached = undefined;
+    return result;
+  }
+
   async join(gameId: string, nickname: string, token: string) {
     const result = await this.db.transaction(async (tx) => {
       const game = await lockCurrent(tx, 'UPDATE');
@@ -183,6 +286,12 @@ export class GameService {
       }
       if (game.current_question_id !== input.questionId || game.phase !== 'QUESTION_OPEN') {
         throw new HttpError(409, 'この問題の回答受付は終了しています。');
+      }
+      const lifelines = await readLifelines(tx, game.id);
+      const poll = audiencePoll(lifelines, input.questionId);
+      if (poll && !poll.closed_at) throw new HttpError(409, '会場投票の締切までお待ちください。');
+      if (lifelines.some((row) => row.question_id === input.questionId && row.eliminated?.includes(input.choice))) {
+        throw new HttpError(409, '公開中の選択肢から回答してください。');
       }
       await tx.query(`
         WITH stamp AS MATERIALIZED (SELECT clock_timestamp() AS value)
@@ -229,23 +338,30 @@ export class GameService {
           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
           to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "finishedAt"
         FROM rimoconea.games ORDER BY created_at DESC`);
-      const distribution = {
-        A: { count: 0, percentage: 0 }, B: { count: 0, percentage: 0 },
-        C: { count: 0, percentage: 0 }, D: { count: 0, percentage: 0 },
-      };
-      for (const answer of answers) distribution[answer.choice].count++;
-      if (answers.length) {
-        for (const choice of choices) {
-          distribution[choice].percentage = Math.round(distribution[choice].count * 1000 / answers.length) / 10;
-        }
-      }
+      const distribution = distributionFor(answers);
+      const lifelines = await readLifelines(tx, game.id);
+      const active = lifelines.filter((row) => row.question_id === game.current_question_id);
+      const poll = audiencePoll(active, game.current_question_id);
+      const votes = poll ? (await tx.query<VoteRow>(
+        'SELECT player_id, choice FROM rimoconea.audience_votes WHERE game_id = $1 AND question_id = $2',
+        [game.id, game.current_question_id],
+      )).rows : [];
       const revealed = game.phase === 'ANSWER_REVEALED' || game.phase === 'FINISHED';
       return {
         players, entriesByToken, distribution, history,
         answers: new Map(answers.map((answer) => [answer.player_id, answer])),
+        votes: new Map(votes.map((vote) => [vote.player_id, vote.choice])),
         publicGame: {
           id: game.id, name: game.name, phase: game.phase, revision: game.revision,
           sound: { bgm: game.bgm_enabled, volume: game.sound_volume, heartbeat: game.heartbeat_enabled },
+          lifelines: {
+            used: lifelines.map((row) => row.kind),
+            eliminated: active.find((row) => row.kind === 'narrow')?.eliminated ?? [],
+            hint: active.find((row) => row.kind === 'hint')?.hint ?? null,
+            audience: poll ? {
+              open: !poll.closed_at, count: votes.length, distribution: poll.closed_at ? distributionFor(votes) : null,
+            } : null,
+          },
           question: question ? {
             id: question.id, order: question.position, text: question.text, options: question.options, points: question.points,
           } : null,
@@ -278,6 +394,7 @@ export class GameService {
     const player: PlayerView | null = entry ? {
       id: entry.id, nickname: entry.nickname, points: entry.points,
       rank: data.publicGame.phase === 'FINISHED' ? entry.rank : null,
+      audienceVote: data.votes.get(entry.id) ?? null,
       answer: answer && question ? {
         questionId: question.id, choice: answer.choice, correct: answer.correct, points: answer.awarded_points,
       } : null,

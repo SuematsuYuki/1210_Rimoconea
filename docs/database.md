@@ -10,6 +10,10 @@ erDiagram
     GAMES o|--o| CURRENT_GAME : points_to
     PLAYERS ||--o{ ANSWERS : submits
     QUESTIONS ||--o{ ANSWERS : receives
+    GAMES ||--o{ LIFELINES : uses
+    QUESTIONS ||--o{ LIFELINES : applies_to
+    QUESTIONS ||--o{ AUDIENCE_VOTES : receives
+    PLAYERS ||--o{ AUDIENCE_VOTES : casts
     GAMES {
         uuid id PK
         text name
@@ -58,6 +62,20 @@ erDiagram
         boolean singleton PK
         uuid game_id FK
     }
+    LIFELINES {
+        uuid game_id PK,FK
+        uuid question_id FK
+        text kind PK
+        text[] eliminated
+        text hint
+        timestamptz closed_at
+    }
+    AUDIENCE_VOTES {
+        uuid game_id PK,FK
+        uuid question_id PK,FK
+        uuid player_id PK,FK
+        char choice
+    }
 ```
 
 | 制約・処理 | 内容 |
@@ -69,5 +87,6 @@ erDiagram
 | 採点 | `correct` と `awarded_points` は発表までNULL。発表と同じトランザクションで採点し、順位に使う得点は保存済みポイントを合計する。 |
 | 復元と履歴 | 起動時は既存ゲームを再利用。新規作成時はポインターのみを付け替え、終了済みゲームとCSV用の回答を保持する。 |
 | 会場音響 | ゲーム単位でBGMのオン・オフ、音量、心音の状態を保存。心音の停止は発表時のトランザクションで行う。 |
+| ライフライン | ゲームID・種別の一意制約で各種1回。会場投票は `audience_votes` に保存し、通常回答と同じロックの下で確定する。 |
 
 サーバーには64桁のランダムな参加トークンのSHA-256のみ保存する。トークンが同じ場合は登録を再利用し、ニックネームの重複を許可する。

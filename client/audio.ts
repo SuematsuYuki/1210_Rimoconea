@@ -7,8 +7,10 @@ const frequency = (note: number) => 440 * 2 ** ((note - 69) / 12);
 function makeQuizBgm(context: AudioContext) {
   const measure = 4;
   const chords = [
-    [45, 52, 59, 60], [41, 48, 55, 57], [43, 50, 57, 59], [40, 47, 55, 59],
+    [38, 45, 53, 57], [34, 41, 50, 53], [36, 43, 51, 55], [33, 40, 49, 55],
+    [38, 45, 52, 57], [36, 43, 52, 55], [34, 41, 48, 53], [33, 40, 46, 52],
   ].map((chord) => chord.map(frequency));
+  const phrase = [0, 2, 1, 3, 1, 2, 3, 2];
   const buffer = context.createBuffer(1, sampleRate * measure * chords.length, sampleRate);
   const samples = buffer.getChannelData(0);
   for (let bar = 0; bar < chords.length; bar++) {
@@ -24,10 +26,11 @@ function makeQuizBgm(context: AudioContext) {
       }
       const step = Math.floor(time * 2);
       const age = time - step / 2;
-      const bellPhase = 2 * tau * notes[step % notes.length] * age;
+      const bellPhase = 2 * tau * notes[phrase[step]] * age;
       const bellEnvelope = Math.min(age * 80, (0.5 - age) * 20, 1) * Math.exp(-age * 6);
-      samples[bar * length + frame] = 0.037 * padEnvelope * pad +
-        0.045 * bellEnvelope * (Math.sin(bellPhase) + 0.22 * Math.sin(bellPhase * 2));
+      const pulse = 0.055 * Math.sin(tau * notes[0] * age) * bellEnvelope * (step % 2 === 0 ? 1 : 0.45);
+      samples[bar * length + frame] = 0.032 * padEnvelope * pad + pulse +
+        0.044 * bellEnvelope * (Math.sin(bellPhase) + 0.22 * Math.sin(bellPhase * 2.01));
     }
   }
   return buffer;

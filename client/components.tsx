@@ -27,14 +27,16 @@ export function Header({ connected, synced, role }: { connected: boolean; synced
 }
 
 export function Phase({ game }: { game: PublicGame }) {
-  return <span className={'phase phase-' + game.phase.toLowerCase()}>{phaseLabels[game.phase]}</span>;
+  return <span className={'phase phase-' + game.phase.toLowerCase()}>
+    {game.lifelines?.audience?.open ? '会場投票中' : phaseLabels[game.phase]}
+  </span>;
 }
 
 export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
   return <div className={error ? 'notice error' : 'notice'} role={error ? 'alert' : 'status'}>{children}</div>;
 }
 
-export function JoinCode() {
+export function JoinCode({ interactive = true }: { interactive?: boolean }) {
   const [url, setUrl] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -56,9 +58,10 @@ export function JoinCode() {
       <img className={loaded ? '' : 'qr-loading'} width="420" height="420"
         src={'/api/public/qr.png?attempt=' + retry} alt="参加用QRコード"
         onLoad={() => setLoaded(true)} onError={() => setLoaded(false)} />
-      {!loaded && <button type="button" className="qr-retry" onClick={() => setRetry(retry + 1)}>QRコードを再読込</button>}
+      {!loaded && interactive && <button type="button" className="qr-retry" onClick={() => setRetry(retry + 1)}>QRコードを再読込</button>}
     </div>
-    {url && <a className="join-url" href={url}>{url.replace(/^https?:\/\//, '')}</a>}
+    {url && (interactive ? <a className="join-url" href={url}>{url.replace(/^https?:\/\//, '')}</a>
+      : <span className="join-url">{url.replace(/^https?:\/\//, '')}</span>)}
   </div>;
 }
 
@@ -81,6 +84,9 @@ export function OptionsPanel({ game, selected, answer, enabled = false, onSelect
   const question = game.question;
   return <div className="options" role={onSelect ? 'group' : undefined} aria-label={onSelect ? '回答の選択肢' : undefined}>
     {choices.map((choice) => {
+      if (game.lifelines?.eliminated.includes(choice)) {
+        return <div key={choice} className="option eliminated"><span className="choice-id">{choice}</span><span>除外</span></div>;
+      }
       const status = game.reveal?.correct === choice ? 'correct' :
         game.reveal && answer === choice ? 'wrong' : selected === choice ? 'selected' : '';
       const content = <><span className="choice-id">{choice}</span><span>{question.options[choice]}</span>
@@ -93,6 +99,26 @@ export function OptionsPanel({ game, selected, answer, enabled = false, onSelect
         <div key={choice} className={className}>{content}</div>;
     })}
   </div>;
+}
+
+export function LifelineInfo({ game, showOpen = false, showResults = true }: {
+  game: PublicGame; showOpen?: boolean; showResults?: boolean;
+}) {
+  const lifelines = game.lifelines;
+  if (!lifelines) return null;
+  const poll = lifelines.audience;
+  return <>
+    {lifelines.hint && <div className="lifeline-result" role="status">
+      <h2>ヒント</h2><p>{lifelines.hint}</p>
+    </div>}
+    {poll?.open && showOpen && <div className="lifeline-result" role="status">
+      <h2>会場投票</h2><p>スマートフォンから投票してください。<strong> {poll.count}票</strong></p>
+    </div>}
+    {showResults && poll?.distribution && <div className="lifeline-result">
+      <h2>会場投票の結果 <small>（{poll.count}票）</small></h2>
+      <Distribution data={poll.distribution} />
+    </div>}
+  </>;
 }
 
 export function Distribution({ data }: { data: NonNullable<PublicGame['distribution']> }) {

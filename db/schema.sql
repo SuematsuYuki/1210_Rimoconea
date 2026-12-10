@@ -76,6 +76,30 @@ CREATE TABLE IF NOT EXISTS rimoconea.answers (
 
 CREATE INDEX IF NOT EXISTS answers_game_question ON rimoconea.answers(game_id, question_id);
 
+CREATE TABLE IF NOT EXISTS rimoconea.lifelines (
+  game_id uuid NOT NULL REFERENCES rimoconea.games(id),
+  question_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('narrow', 'audience', 'hint')),
+  eliminated text[] CHECK (cardinality(eliminated) = 2 AND eliminated <@ ARRAY['A','B','C','D']),
+  hint text CHECK (char_length(hint) BETWEEN 1 AND 140),
+  closed_at timestamptz,
+  PRIMARY KEY (game_id, kind),
+  FOREIGN KEY (game_id, question_id) REFERENCES rimoconea.questions(game_id, id),
+  CHECK ((kind = 'narrow') = (eliminated IS NOT NULL)),
+  CHECK ((kind = 'hint') = (hint IS NOT NULL)),
+  CHECK (closed_at IS NULL OR kind = 'audience')
+);
+
+CREATE TABLE IF NOT EXISTS rimoconea.audience_votes (
+  game_id uuid NOT NULL REFERENCES rimoconea.games(id),
+  question_id uuid NOT NULL,
+  player_id uuid NOT NULL,
+  choice char(1) NOT NULL CHECK (choice IN ('A','B','C','D')),
+  PRIMARY KEY (game_id, question_id, player_id),
+  FOREIGN KEY (game_id, question_id) REFERENCES rimoconea.questions(game_id, id),
+  FOREIGN KEY (game_id, player_id) REFERENCES rimoconea.players(game_id, id)
+);
+
 CREATE TABLE IF NOT EXISTS rimoconea.current_game (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   game_id uuid REFERENCES rimoconea.games(id)
@@ -86,4 +110,6 @@ ALTER TABLE rimoconea.games ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.questions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.players ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.answers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.lifelines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.audience_votes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.current_game ENABLE ROW LEVEL SECURITY;

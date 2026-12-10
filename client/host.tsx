@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { canPlayHeartbeat, type Action, type PublicGame, type SoundSettings } from '../shared/game.js';
+import { canPlayHeartbeat, lifelineNames, type Action, type LifelineKind, type PublicGame, type SoundSettings } from '../shared/game.js';
 import { Distribution, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal } from './components.js';
 import { api, useLive } from './live.js';
+import { VenueAudioOutput } from './venue-audio.js';
 
 function nextAction(game: PublicGame): { action: Action; label: string } {
   switch (game.phase) {
@@ -16,8 +17,9 @@ function nextAction(game: PublicGame): { action: Action; label: string } {
   }
 }
 
-function HostAudio({ game, disabled, save }: {
+function HostAudio({ game, synced, disabled, save }: {
   game: PublicGame;
+  synced: boolean;
   disabled: boolean;
   save: (settings: Partial<SoundSettings>) => Promise<boolean | undefined>;
 }) {
@@ -25,6 +27,7 @@ function HostAudio({ game, disabled, save }: {
   const { bgm, heartbeat, volume } = game.sound;
   return <section className="host-audio">
     <h2>会場の音響</h2>
+    <VenueAudioOutput sound={game.sound} synced={synced} />
     <div className="host-audio-buttons">
       <button type="button" className={bgm ? 'button secondary sound-active' : 'button secondary'}
         disabled={disabled} onClick={() => void save({ bgm: !bgm })}>
@@ -45,6 +48,41 @@ function HostAudio({ game, disabled, save }: {
           disabled={disabled} onChange={(event) => setDraft(event.target.valueAsNumber)} />
       </label>
       <button type="submit" className="button secondary" disabled={disabled || draft === null || draft === volume}>音量を反映</button>
+    </form>
+  </section>;
+}
+
+function HostLifelines({ game, disabled, use }: {
+  game: PublicGame;
+  disabled: boolean;
+  use: (kind: LifelineKind | 'closeAudience', hint?: string) => Promise<boolean | undefined>;
+}) {
+  const [hint, setHint] = useState('');
+  const { used, audience } = game.lifelines;
+  const phaseAllows = game.phase === 'QUESTION_READY' || game.phase === 'QUESTION_OPEN';
+  const available = !disabled && phaseAllows && !audience?.open && game.answeredCount === 0;
+  const hintUsed = used.includes('hint');
+  return <section className="host-lifelines">
+    <h2>ライフライン</h2>
+    <div className="host-audio-buttons">
+      <button type="button" className="button secondary" disabled={!available || used.includes('narrow')}
+        onClick={() => void use('narrow')}>{lifelineNames.narrow}{used.includes('narrow') && '・使用済み'}</button>
+      {audience?.open ?
+        <button type="button" className="button gold-button" disabled={disabled}
+          onClick={() => void use('closeAudience')}>投票を締め切る（{audience.count}票）</button> :
+        <button type="button" className="button secondary" disabled={!available || used.includes('audience')}
+          onClick={() => void use('audience')}>{lifelineNames.audience}{used.includes('audience') && '・使用済み'}</button>}
+    </div>
+    <form className="host-hint" onSubmit={async (event) => {
+      event.preventDefault();
+      if (hint.trim() && await use('hint', hint)) setHint('');
+    }}>
+      <label>ヒントの文章
+        <input type="text" maxLength={140} value={hint} disabled={!available || hintUsed}
+          onChange={(event) => setHint(event.target.value)} />
+      </label>
+      <button type="submit" className="button secondary"
+        disabled={!available || hintUsed || !hint.trim()}>{lifelineNames.hint}{hintUsed && '・使用済み'}</button>
     </form>
   </section>;
 }
@@ -132,9 +170,11 @@ export function Host() {
             {action.action === 'new' && <label className="new-game-label">新しいゲーム名（任意）
               <input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
             </label>}
-            <button className="button gold-button" disabled={busy || !synced || sent === revisionKey}
+            <button className="button gold-button" disabled={busy || !synced || sent === revisionKey || game.lifelines?.audience?.open}
               onClick={() => void advance()}>{action.label}</button>
-            {game.sound && <HostAudio key={game.id} game={game} disabled={busy || !synced}
+            {game.lifelines && <HostLifelines key={game.question?.id ?? game.id} game={game} disabled={busy || !synced}
+              use={(kind, hint) => run('/api/host/lifeline', { gameId: game.id, revision: game.revision, kind, hint })} />}
+            {game.sound && <HostAudio game={game} synced={synced} disabled={busy || !synced}
               save={(settings) => run('/api/host/sound', { gameId: game.id, revision: game.revision, ...settings })} />}
           </section>
           {game.question && <section className="panel host-question">

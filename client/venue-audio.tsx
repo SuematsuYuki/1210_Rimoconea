@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import type { SoundSettings } from '../shared/game.js';
 import { VenueAudio } from './audio.js';
 
-export function ScreenAudio({ sound, synced }: { sound?: SoundSettings; synced: boolean }) {
+export function VenueAudioOutput({ sound, synced }: { sound: SoundSettings; synced: boolean }) {
   const engine = useRef<VenueAudio | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [running, setRunning] = useState(false);
@@ -10,7 +10,7 @@ export function ScreenAudio({ sound, synced }: { sound?: SoundSettings; synced: 
   const [starting, setStarting] = useState(false);
   const [filename, setFilename] = useState('');
   const [error, setError] = useState('');
-  const { bgm = false, volume = 0, heartbeat = false } = sound ?? {};
+  const { bgm, volume, heartbeat } = sound;
 
   useEffect(() => {
     return () => {
@@ -73,9 +73,9 @@ export function ScreenAudio({ sound, synced }: { sound?: SoundSettings; synced: 
     if (heartbeat && synced) status = '心音を再生中';
     else if (bgm) status = 'BGMを再生中';
   }
-  return <div className="screen-audio">
+  return <div className="venue-audio">
     <button type="button" className="button secondary" disabled={starting} onClick={() => void toggle()}>
-      {active ? '音声を止める' : '音声を有効にする'}
+      {active ? 'この端末の音声を止める' : 'この端末で会場音声を出す'}
     </button>
     {active && <span className="muted" role="status">{status}</span>}
     {active && <details>

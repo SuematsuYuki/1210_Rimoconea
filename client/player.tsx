@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { choices, type Choice, type PlayerView, type PublicGame } from '../shared/game.js';
-import { Header, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
+import { Header, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
 import { api, playerIdentity, readLocal, useLive, writeLocal } from './live.js';
 
 export function Player() {
@@ -90,11 +90,15 @@ function AnswerQuestion({ game, player, token, synced, refresh }: {
   const [confirmed, setConfirmed] = useState<Choice>();
   const [error, setError] = useState('');
   const saved = player.answer?.choice ?? confirmed;
-  const selected = saved ?? pending ?? selection;
+  const eliminated = game.lifelines?.eliminated ?? [];
+  const retry = pending && !eliminated.includes(pending) ? pending : undefined;
+  const candidate = retry ?? selection;
+  const selected = saved ?? (candidate && !eliminated.includes(candidate) ? candidate : undefined);
   const open = game.phase === 'QUESTION_OPEN';
+  const polling = game.lifelines?.audience?.open;
 
   async function answer() {
-    if (!selected || saved || sending || !open || !synced) return;
+    if (!selected || saved || sending || !open || !synced || polling) return;
     setSending(true);
     setError('');
     writeLocal(pendingKey, pendingPrefix + selected);
@@ -115,17 +119,19 @@ function AnswerQuestion({ game, player, token, synced, refresh }: {
   return <section className="panel player-question">
     <Phase game={game} />
     <QuestionHeading game={game} />
+    <LifelineInfo game={game} showResults={!game.reveal} />
+    {polling ? <AudienceVote game={game} player={player} token={token} synced={synced} refresh={refresh} /> : <>
     <OptionsPanel game={game} selected={selected} answer={saved} onSelect={setSelection}
-      enabled={open && synced && !saved && !pending && !sending} />
+      enabled={open && synced && !saved && !retry && !sending} />
     {open && !saved && <button type="button" className={'button gold-button final-button' + (sending ? ' committing' : '')}
       disabled={!synced || !selected || sending} onClick={() => void answer()}>
-      {sending ? '回答を保存しています…' : pending ? '同じ回答を再送する' : 'ファイナルアンサー'}
+      {sending ? '回答を保存しています…' : retry ? '同じ回答を再送する' : 'ファイナルアンサー'}
     </button>}
     {saved && !game.reveal && <Notice>回答 {saved} を受け付けました。</Notice>}
     {!saved && !open && !game.reveal && <Notice>{game.phase === 'QUESTION_READY' ?
       '回答受付が始まるまでお待ちください。' : '回答の受付を締め切りました。'}</Notice>}
     {error && !saved && open && <Notice error>{error}</Notice>}
-    {pending && !saved && open && !sending && !error && <Notice>前回送信した回答を確認中です。必要に応じて再送してください。</Notice>}
+    {retry && !saved && open && !sending && !error && <Notice>前回送信した回答を確認中です。必要に応じて再送してください。</Notice>}
     {game.reveal && <>
       <Reveal game={game} />
       <div className={'answer-result ' + (player.answer?.correct === true ? 'correct' : player.answer ? 'wrong' : '')}
@@ -134,5 +140,43 @@ function AnswerQuestion({ game, player, token, synced, refresh }: {
           'この問題は未回答でした。'}
       </div>
     </>}
+    </>}
   </section>;
+}
+
+function AudienceVote({ game, player, token, synced, refresh }: {
+  game: PublicGame; player: PlayerView; token: string; synced: boolean; refresh: () => void;
+}) {
+  const [selection, setSelection] = useState<Choice>();
+  const [submitted, setSubmitted] = useState<Choice>();
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const accepted = player.audienceVote ?? submitted;
+
+  async function vote() {
+    if (!selection || !game.question || accepted || sending || !synced) return;
+    setSending(true);
+    setError('');
+    try {
+      const result = await api<{ choice: Choice }>('/api/player/vote', {
+        token, body: { gameId: game.id, questionId: game.question.id, choice: selection },
+      });
+      setSubmitted(result.choice);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      refresh();
+      setSending(false);
+    }
+  }
+
+  return <>
+    <Notice>会場投票の受付中です。投票は得点に影響しません。</Notice>
+    <OptionsPanel game={game} selected={accepted ?? selection} onSelect={setSelection}
+      enabled={synced && !accepted && !sending} />
+    {accepted ? <Notice>投票 {accepted} を受け付けました。</Notice> :
+      <button type="button" className="button gold-button" disabled={!selection || !synced || sending}
+        onClick={() => void vote()}>{sending ? '投票を保存しています…' : '会場投票に送信'}</button>}
+    {error && !accepted && <Notice error>{error}</Notice>}
+  </>;
 }

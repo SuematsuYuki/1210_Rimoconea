@@ -4,6 +4,22 @@ export type Phase = 'WAITING' | 'QUESTION_READY' | 'QUESTION_OPEN' |
   'QUESTION_CLOSED' | 'ANSWER_REVEALED' | 'FINISHED';
 export type Action = 'start' | 'open' | 'close' | 'reveal' | 'next' | 'finish' | 'new';
 export type Options = Record<Choice, string>;
+export type DistributionData = Record<Choice, { count: number; percentage: number }>;
+export const lifelineKinds = ['narrow', 'audience', 'hint'] as const;
+export type LifelineKind = typeof lifelineKinds[number];
+
+export interface Lifelines {
+  used: LifelineKind[];
+  eliminated: Choice[];
+  hint: string | null;
+  audience: { open: boolean; count: number; distribution: DistributionData | null } | null;
+}
+
+export const lifelineNames: Record<LifelineKind, string> = {
+  narrow: '2択に絞る',
+  audience: '会場投票',
+  hint: 'ヒント公開',
+};
 
 export interface PublicQuestion {
   id: string;
@@ -36,12 +52,13 @@ export interface PublicGame {
   phase: Phase;
   revision: number;
   sound: SoundSettings;
+  lifelines: Lifelines;
   question: PublicQuestion | null;
   questionNumber: number;
   questionCount: number;
   playerCount: number;
   answeredCount: number;
-  distribution: Record<Choice, { count: number; percentage: number }> | null;
+  distribution: DistributionData | null;
   reveal: { correct: Choice; explanation: string } | null;
   rankings: RankingEntry[] | null;
 }
@@ -51,6 +68,7 @@ export interface PlayerView {
   nickname: string;
   points: number;
   rank: number | null;
+  audienceVote: Choice | null;
   answer: { questionId: string; choice: Choice; correct: boolean | null; points: number | null } | null;
 }
 

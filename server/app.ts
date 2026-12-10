@@ -6,7 +6,7 @@ import helmet from 'helmet';
 import QRCode from 'qrcode';
 import { Server } from 'socket.io';
 import { z } from 'zod';
-import { choices } from '../shared/game.js';
+import { choices, lifelineKinds } from '../shared/game.js';
 import { hostAuth, playerToken } from './auth.js';
 import { participantUrl, type Config } from './config.js';
 import { openDatabase } from './db.js';
@@ -17,6 +17,10 @@ const safeText = (max: number) => z.string().trim().normalize('NFC').min(1).max(
   .refine((value) => !/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u.test(value));
 const joinInput = z.strictObject({ gameId: uuid, nickname: safeText(24) });
 const answerInput = z.strictObject({ gameId: uuid, questionId: uuid, choice: z.enum(choices) });
+const lifelineInput = z.strictObject({
+  gameId: uuid, revision: z.number().int().min(0), kind: z.enum([...lifelineKinds, 'closeAudience']),
+  hint: safeText(140).optional(),
+}).refine(({ kind, hint }) => (kind === 'hint') === (hint !== undefined));
 const actionInput = z.strictObject({
   gameId: uuid,
   revision: z.number().int().min(0),
@@ -117,6 +121,14 @@ export async function createQuizServer(config: Config) {
     changed();
     res.json(answer);
   });
+  app.post('/api/player/vote', async (req, res) => {
+    const input = answerInput.parse(req.body);
+    const token = playerToken(req);
+    if (!token) throw new HttpError(401, '参加登録を確認してください。');
+    const vote = await game.audienceVote(input, token);
+    changed();
+    res.json(vote);
+  });
   app.post('/api/host/login', rateLimit({ windowMs: 60_000, limit: 10, ...jsonErrors }), (req, res) => {
     if (!auth.verifyPassword(passwordInput.parse(req.body).password)) throw new HttpError(401, 'パスワードが違います。');
     auth.login(res);
@@ -137,6 +149,11 @@ export async function createQuizServer(config: Config) {
   app.post('/api/host/sound', requireHost, async (req, res) => {
     const { gameId, revision, ...sound } = soundInput.parse(req.body);
     await game.setSound(gameId, revision, sound);
+    changed();
+    res.json({ ok: true });
+  });
+  app.post('/api/host/lifeline', requireHost, async (req, res) => {
+    await game.useLifeline(lifelineInput.parse(req.body));
     changed();
     res.json({ ok: true });
   });
