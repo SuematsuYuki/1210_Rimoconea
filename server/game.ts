@@ -328,6 +328,9 @@ export class GameService {
         }
         return;
       }
+      if (game.stage === 'FINAL' && input.kind === 'audience') {
+        throw new HttpError(409, 'スマートフォンからの会場投票は個人戦で利用できます。');
+      }
       if (rows.some((row) => row.kind === input.kind)) throw new HttpError(409, 'このライフラインは使用済みです。');
       if (audience && !audience.closed_at) throw new HttpError(409, '会場投票を締め切ってください。');
       const { rows: [answer] } = await tx.query(
@@ -354,6 +357,7 @@ export class GameService {
     const result = await this.db.transaction(async (tx) => {
       const game = await lockCurrent(tx, 'UPDATE');
       if (game?.id !== input.gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
+      if (game.stage === 'FINAL') throw new HttpError(403, 'ファイナルは会場スクリーンをご覧ください。');
       const player = await getPlayer(tx, game.id, token);
       if (!player) throw new HttpError(401, '参加登録を確認してください。');
       const params = [game.id, input.questionId, player.id];
@@ -384,6 +388,7 @@ export class GameService {
     const result = await this.db.transaction(async (tx) => {
       const game = await lockCurrent(tx, 'UPDATE');
       if (game?.id !== gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
+      if (game.stage === 'FINAL') throw new HttpError(403, 'ファイナルは会場スクリーンをご覧ください。');
       const existing = await getPlayer(tx, game.id, token);
       if (existing) return existing;
       if (!canJoinGame(game.phase)) throw new HttpError(409, 'ゲームが終了しました。最終結果をご覧ください。');
@@ -403,10 +408,12 @@ export class GameService {
       );
       const game = await lockCurrent(tx, 'UPDATE');
       if (game?.id !== input.gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
+      if (game.stage === 'FINAL' && 'token' in actor) {
+        throw new HttpError(403, 'ファイナルの口頭回答は司会者が入力します。');
+      }
       const player = 'token' in actor ? await getPlayer(tx, game.id, actor.token) :
         game.finalist_id ? { id: game.finalist_id } : undefined;
       if (!player) throw new HttpError(401, '参加登録を確認してください。');
-      if (game.stage === 'FINAL' && player.id !== game.finalist_id) throw new HttpError(403, 'ファイナルでは登壇者が回答します。');
       const { rows: [existing] } = await tx.query<{ choice: Choice }>(
         'SELECT choice FROM rimoconea.answers WHERE player_id = $1 AND question_id = $2', [player.id, input.questionId],
       );
@@ -539,7 +546,7 @@ export class GameService {
       id: entry.id, nickname: entry.nickname, points: entry.points,
       rank: data.publicGame.phase === 'FINISHED'
         ? data.players.find((ranked) => ranked.id === entry.id)?.rank ?? null : null,
-      canAnswer: data.publicGame.stage === 'INDIVIDUAL' || data.players.some((ranked) => ranked.id === entry.id),
+      canAnswer: data.publicGame.stage === 'INDIVIDUAL',
       audienceVote: data.votes.get(entry.id) ?? null,
       answer: answer && question ? {
         questionId: question.id, choice: answer.choice, correct: answer.correct, points: answer.awarded_points,

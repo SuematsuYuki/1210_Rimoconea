@@ -189,15 +189,18 @@ try {
   await screen.locator('.finalist-banner').getByText('WebKit テスト', { exact: true }).waitFor();
   await host.getByRole('button', { name: 'ゲームを開始して第1問を出題' }).click();
   await host.getByRole('button', { name: '回答受付を開始' }).click();
-  await bob.getByText('観戦中', { exact: true }).waitFor();
+  for (const page of [alice, bob]) {
+    await page.getByText('会場スクリーンをご覧ください。', { exact: true }).waitFor();
+    assert.equal(await page.locator('.question-heading, .options').count(), 0);
+  }
   const answerControls = host.getByRole('region', { name: '登壇者の回答を入力' });
   await answerControls.getByRole('button', { name: 'B エクアドル', exact: true }).click();
   assert.equal(await host.getByRole('button', { name: 'B エクアドル', exact: true }).count(), 1);
   await host.getByRole('button', { name: '登壇者のファイナルアンサーを確定' }).click();
-  await alice.getByText('回答 B を受け付けました。', { exact: true }).waitFor();
-  assert.equal(await bob.getByRole('button', { name: 'ファイナルアンサー' }).count(), 0);
+  await host.getByText('回答を受け付けました。', { exact: true }).waitFor();
   await host.getByRole('button', { name: '個人戦の結果に戻る' }).click();
   await screen.getByRole('heading', { name: '最終ランキング' }).waitFor();
+  await alice.getByRole('heading', { name: /最終順位/ }).waitFor();
   await host.getByRole('region', { name: '最終順位' }).getByText('総合点', { exact: true }).waitFor();
   await host.getByLabel('登壇者を選ぶ').selectOption({ index: 1 });
   await host.getByRole('button', { name: 'ファイナルへ進む・再開' }).click();

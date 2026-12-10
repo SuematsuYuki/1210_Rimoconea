@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { canJoinGame, choices, type Choice, type PlayerView, type PublicGame } from '../shared/game.js';
-import { FinalistBanner, Header, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
+import { Header, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
 import { api, playerIdentity, readLocal, useLive, writeLocal } from './live.js';
 
 export function Player() {
@@ -14,7 +14,7 @@ export function Player() {
 
   async function join(event: FormEvent) {
     event.preventDefault();
-    if (!game || !canJoinGame(game.phase) || !synced || joining) return;
+    if (!game || game.stage === 'FINAL' || !canJoinGame(game.phase) || !synced || joining) return;
     setJoining(true);
     setJoinError('');
     try {
@@ -31,10 +31,15 @@ export function Player() {
     <Header connected={connected} synced={synced} />
     <main className="player-main">
       {error && <Notice error>{error.message}</Notice>}
-      {!game ? <Notice>ゲーム情報を読み込んでいます…</Notice> : !player && !canJoinGame(game.phase) ? (
+      {!game ? <Notice>ゲーム情報を読み込んでいます…</Notice> : game.stage === 'FINAL' ? (
+        <section className="lobby-card panel" role="status">
+          <h1>ファイナルステージ</h1>
+          <p className="lobby-detail">会場スクリーンをご覧ください。</p>
+        </section>
+      ) : !player && !canJoinGame(game.phase) ? (
         <section className="panel final-player">
           <Phase game={game} />
-          <h1>{game.stage === 'FINAL' ? 'ファイナル結果' : '最終ランキング'}</h1>
+          <h1>最終ランキング</h1>
           <Ranking entries={game.rankings ?? []} />
         </section>
       ) : !player ? (
@@ -42,38 +47,34 @@ export function Player() {
           <div className="lobby-halo" aria-hidden="true"><span>＄</span></div>
           <Phase game={game} />
           <h1>{game.name}</h1>
-          <p className="lobby-detail">{game.stage === 'FINAL' ? 'ファイナルの観戦と会場投票に参加できます。' :
-            game.phase === 'WAITING' ? 'ニックネームでクイズに参加' : '途中から参加できます。'}</p>
+          <p className="lobby-detail">{game.phase === 'WAITING' ? 'ニックネームでクイズに参加' : '途中から参加できます。'}</p>
           <form className="join-form" onSubmit={join}>
             <label htmlFor="nickname">ニックネーム</label>
             <input id="nickname" value={nickname} onChange={(event) => setNickname(event.target.value)}
               placeholder="例　クイズ太郎" maxLength={24} required autoComplete="nickname" />
             <button className="button gold-button" disabled={!synced || joining || !nickname.trim()}>
-              {joining ? '参加手続き中…' : game.stage === 'FINAL' ? '観戦に参加する' : 'ゲームに参加する'}
+              {joining ? '参加手続き中…' : 'ゲームに参加する'}
             </button>
           </form>
           {joinError && <Notice error>{joinError}</Notice>}
           {!persists && <Notice error>ブラウザに参加情報を保存できません。このタブを開いたまま参加してください。</Notice>}
-          {game.stage === 'INDIVIDUAL' && <span className="lobby-count"><span>{game.playerCount}</span> 人が参加</span>}
+          <span className="lobby-count"><span>{game.playerCount}</span> 人が参加</span>
         </section>
       ) : <>
-        <FinalistBanner game={game} />
         <div className="player-status panel">
           <span className="player-name">{player.nickname}</span>
-          {player.canAnswer ? <span className="score"><span>獲得ポイント</span> <strong>{number.format(player.points)}</strong> pt</span>
-            : <span className="muted">観戦中</span>}
+          <span className="score"><span>獲得ポイント</span> <strong>{number.format(player.points)}</strong> pt</span>
         </div>
         {game.phase === 'WAITING' ? (
           <section className="lobby-card panel waiting">
             <div className="lobby-halo" aria-hidden="true"><span>＄</span></div>
-            <Phase game={game} /><h1>{game.stage === 'FINAL' ? 'まもなくファイナル開始' : '参加が完了しました'}</h1>
+            <Phase game={game} /><h1>参加が完了しました</h1>
             <p className="lobby-detail">司会者がゲームを始めるまでお待ちください。</p>
             <span className="lobby-count"><span>{game.playerCount}</span> 人が参加</span>
           </section>
         ) : game.phase === 'FINISHED' ? (
           <section className="panel final-player">
-            <Phase game={game} /><h1>{game.stage === 'FINAL' ? 'ファイナル結果' :
-              <>最終順位 <em>{player.rank}</em><small> 位</small></>}</h1>
+            <Phase game={game} /><h1>最終順位 <em>{player.rank}</em><small> 位</small></h1>
             <Ranking entries={game.rankings ?? []} me={player.id} />
           </section>
         ) : game.question && <AnswerQuestion key={game.question.id} game={game} player={player}
@@ -129,8 +130,7 @@ function AnswerQuestion({ game, player, token, synced, refresh }: {
     <Phase game={game} />
     <QuestionHeading game={game} />
     <LifelineInfo game={game} showResults={!game.reveal} />
-    {polling ? <AudienceVote game={game} player={player} token={token} synced={synced} refresh={refresh} /> :
-      !player.canAnswer ? <><OptionsPanel game={game} /><Reveal game={game} /></> : <>
+    {polling ? <AudienceVote game={game} player={player} token={token} synced={synced} refresh={refresh} /> : <>
     <OptionsPanel game={game} selected={selected} answer={saved} onSelect={setSelection}
       enabled={open && synced && !saved && !retry && !sending} />
     {open && !saved && <button type="button" className={'button gold-button final-button' + (sending ? ' committing' : '')}

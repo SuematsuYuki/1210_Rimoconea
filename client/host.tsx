@@ -72,7 +72,7 @@ function HostLifelines({ game, disabled, use }: {
       {audience?.open ?
         <button type="button" className="button gold-button" disabled={disabled}
           onClick={() => void use('closeAudience')}>投票を締め切る（{audience.count}票）</button> :
-        <button type="button" className="button secondary" disabled={!available || used.includes('audience')}
+        game.stage === 'INDIVIDUAL' && <button type="button" className="button secondary" disabled={!available || used.includes('audience')}
           onClick={() => void use('audience')}>{lifelineNames.audience}{used.includes('audience') && '・使用済み'}</button>}
     </div>
     <form className="host-hint" onSubmit={async (event) => {
