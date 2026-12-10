@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RankingEntry } from '../shared/game.js';
 import { Connection, Distribution, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal } from './components.js';
 import { useLive } from './live.js';
+import { ScreenAudio } from './screen-audio.js';
 
 function FinalRankings({ entries }: { entries: RankingEntry[] }) {
   const [page, setPage] = useState(0);
@@ -31,6 +32,7 @@ export function Screen() {
       <span className="screen-brand">{game && game.phase !== 'WAITING' ? game.name : ''}</span>
       <div className="header-right">{game && <Phase game={game} />}<Connection connected={connected} synced={synced} /></div>
     </header>
+    {game && <ScreenAudio sound={game.sound} synced={synced} />}
     {error && <Notice error>{error.message}</Notice>}
     {!game ? <Notice>ゲーム情報を読み込んでいます…</Notice> : game.phase === 'WAITING' ? (
       <section className="screen-lobby">

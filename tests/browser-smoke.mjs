@@ -23,6 +23,26 @@ function watch(page) {
   });
 }
 
+function sampleWav() {
+  const sampleRate = 8_000;
+  const dataLength = sampleRate * 2;
+  const wav = Buffer.alloc(44 + dataLength);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(dataLength, 40);
+  for (let i = 0; i < sampleRate; i++) wav.writeInt16LE(Math.round(5000 * Math.sin(2 * Math.PI * 220 * i / sampleRate)), 44 + i * 2);
+  return { name: 'test-bgm.wav', mimeType: 'audio/wav', buffer: wav };
+}
+
 try {
   await mkdir(screenshotDir, { recursive: true });
   const chrome = await chromium.launch(process.env.RIMO_CHROME_CHANNEL ?
@@ -37,6 +57,23 @@ try {
     desktop.newPage(), desktop.newPage(), iphone.newPage(), android.newPage(),
   ]);
   [host, screen, alice, bob].forEach(watch);
+  await screen.addInitScript(() => {
+    const meters = [];
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (destination, ...args) {
+      if (destination instanceof AudioDestinationNode) {
+        const meter = this.context.createAnalyser();
+        connect.call(this, meter);
+        meters.push(meter);
+      }
+      return connect.call(this, destination, ...args);
+    };
+    window.venueSignalLevels = () => meters.map((meter) => {
+      const samples = new Float32Array(meter.fftSize);
+      meter.getFloatTimeDomainData(samples);
+      return Math.max(...samples.map(Math.abs));
+    });
+  });
   await Promise.all([host.goto(base + '/host'), screen.goto(base + '/screen'), alice.goto(base), bob.goto(base)]);
   const qr = screen.getByRole('img', { name: '参加用QRコード' });
   await qr.waitFor();
@@ -50,6 +87,23 @@ try {
   await Promise.all([alice, bob].map((page) => page.getByText('参加が完了しました', { exact: true }).waitFor()));
   await host.getByLabel('管理者パスワード').fill(password);
   await host.getByRole('button', { name: 'ログイン' }).click();
+  await screen.getByRole('button', { name: '音声を有効にする' }).click();
+  await screen.getByText('BGMを再生中', { exact: true }).waitFor();
+  await screen.waitForFunction(() => window.venueSignalLevels()[0] > 0.005);
+  await host.getByRole('slider').press('ArrowRight');
+  await host.getByRole('button', { name: '音量を反映' }).click();
+  await host.getByText('36%', { exact: true }).waitFor();
+  await screen.getByText('BGM音源', { exact: true }).click();
+  await screen.getByLabel('音声ファイルを選択').setInputFiles(sampleWav());
+  await screen.getByText('test-bgm.wav', { exact: true }).waitFor();
+  await screen.getByRole('button', { name: '内蔵BGMに戻す' }).click();
+  await screen.getByText('内蔵BGM', { exact: true }).waitFor();
+  await screen.getByText('BGM音源', { exact: true }).click();
+  await host.getByRole('button', { name: 'BGMを止める' }).click();
+  await screen.getByText('音声停止中', { exact: true }).waitFor();
+  await host.getByRole('button', { name: 'BGMを流す' }).click();
+  await screen.getByText('BGMを再生中', { exact: true }).waitFor();
+  assert.equal(await alice.getByRole('button', { name: '音声を有効にする' }).count(), 0);
   await host.getByRole('button', { name: 'ゲームを開始して第1問を出題' }).click();
   await host.getByRole('button', { name: '回答受付を開始' }).click();
   await alice.getByRole('button', { name: 'B アルミニウム' }).click();
@@ -65,7 +119,12 @@ try {
   await alice.reload();
   await alice.getByText('回答 B を受け付けました。', { exact: true }).waitFor();
   await host.getByRole('button', { name: '回答受付を締め切る' }).click();
+  await host.getByRole('button', { name: '心音を鳴らす' }).click();
+  await screen.getByText('心音を再生中', { exact: true }).waitFor();
+  await screen.waitForFunction(() => window.venueSignalLevels()[1] > 0.03);
   await host.getByRole('button', { name: '正解を発表' }).click();
+  await screen.getByText('BGMを再生中', { exact: true }).waitFor();
+  await screen.waitForFunction(() => window.venueSignalLevels()[1] < 0.0001);
   await screen.getByText('正解は', { exact: false }).waitFor();
   await alice.locator('.answer-result.correct').getByText('正解', { exact: true }).waitFor();
   await bob.locator('.answer-result.wrong').getByText('不正解', { exact: true }).waitFor();
@@ -76,7 +135,7 @@ try {
   await screen.screenshot({ path: screenshotDir + '/screen-reveal.png', animations: 'disabled' });
   await host.screenshot({ path: screenshotDir + '/host-progress.png', fullPage: true, animations: 'disabled' });
   assert.deepEqual(errors, []);
-  console.info('Browser smoke passed: Chromium desktop/Android viewport, WebKit iPhone viewport, QR, join, answer, reload, reveal');
+  console.info('Browser smoke passed: QR, join, answer, reload, venue BGM and heartbeat output, reveal');
 } catch (error) {
   if (errors.length) console.error('Browser errors:', errors);
   throw error;

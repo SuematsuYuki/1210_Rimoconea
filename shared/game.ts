@@ -20,11 +20,22 @@ export interface RankingEntry {
   rank: number;
 }
 
+export interface SoundSettings {
+  bgm: boolean;
+  volume: number;
+  heartbeat: boolean;
+}
+
+export function canPlayHeartbeat(phase: Phase) {
+  return phase !== 'ANSWER_REVEALED' && phase !== 'FINISHED';
+}
+
 export interface PublicGame {
   id: string;
   name: string;
   phase: Phase;
   revision: number;
+  sound: SoundSettings;
   question: PublicQuestion | null;
   questionNumber: number;
   questionCount: number;

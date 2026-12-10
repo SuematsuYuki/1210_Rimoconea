@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { type Action, type PublicGame } from '../shared/game.js';
+import { canPlayHeartbeat, type Action, type PublicGame, type SoundSettings } from '../shared/game.js';
 import { Distribution, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal } from './components.js';
 import { api, useLive } from './live.js';
 
@@ -14,6 +14,39 @@ function nextAction(game: PublicGame): { action: Action; label: string } {
       : { action: 'next', label: '次の問題を出題' };
     case 'FINISHED': return { action: 'new', label: '新しいゲームを作成' };
   }
+}
+
+function HostAudio({ game, disabled, save }: {
+  game: PublicGame;
+  disabled: boolean;
+  save: (settings: Partial<SoundSettings>) => Promise<boolean | undefined>;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const { bgm, heartbeat, volume } = game.sound;
+  return <section className="host-audio">
+    <h2>会場の音響</h2>
+    <div className="host-audio-buttons">
+      <button type="button" className={bgm ? 'button secondary sound-active' : 'button secondary'}
+        disabled={disabled} onClick={() => void save({ bgm: !bgm })}>
+        {bgm ? 'BGMを止める' : 'BGMを流す'}
+      </button>
+      <button type="button" className={heartbeat ? 'button secondary sound-active' : 'button secondary'}
+        disabled={disabled || (!heartbeat && !canPlayHeartbeat(game.phase))}
+        onClick={() => void save({ heartbeat: !heartbeat })}>
+        {heartbeat ? '心音を止める' : '心音を鳴らす'}
+      </button>
+    </div>
+    <form className="sound-volume" onSubmit={async (event) => {
+      event.preventDefault();
+      if (draft !== null && await save({ volume: draft })) setDraft(null);
+    }}>
+      <label>音量 <output>{draft ?? volume}%</output>
+        <input type="range" min="0" max="100" step="1" value={draft ?? volume}
+          disabled={disabled} onChange={(event) => setDraft(event.target.valueAsNumber)} />
+      </label>
+      <button type="submit" className="button secondary" disabled={disabled || draft === null || draft === volume}>音量を反映</button>
+    </form>
+  </section>;
 }
 
 export function Host() {
@@ -101,6 +134,8 @@ export function Host() {
             </label>}
             <button className="button gold-button" disabled={busy || !synced || sent === revisionKey}
               onClick={() => void advance()}>{action.label}</button>
+            {game.sound && <HostAudio key={game.id} game={game} disabled={busy || !synced}
+              save={(settings) => run('/api/host/sound', { gameId: game.id, revision: game.revision, ...settings })} />}
           </section>
           {game.question && <section className="panel host-question">
             <QuestionHeading game={game} /><OptionsPanel game={game} /><Reveal game={game} />

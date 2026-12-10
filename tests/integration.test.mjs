@@ -129,6 +129,11 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
   });
 
   await t.test('Socket.IO 自動再接続とサーバー再起動後の同一参加者・回答復元', async () => {
+    const sound = { gameId: game.id, revision: game.revision, heartbeat: true, volume: 48 };
+    await request(base, '/api/host/sound', { body: sound, status: 401 });
+    await request(base, '/api/host/sound', { cookie, body: { ...sound, volume: 101 }, status: 400 });
+    await request(base, '/api/host/sound', { cookie, body: sound });
+    assert.deepEqual((await state()).game.sound, { bgm: true, heartbeat: true, volume: 48 });
     const firstConnection = socket.id;
     const resumed = event(socket, 'connect');
     socket.io.engine.close();
@@ -152,6 +157,7 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     assert.equal(restored.player.answer.choice, 'B');
     assert.equal(restored.player.nickname, '=テスト');
     assert.equal(restored.game.answeredCount, 2);
+    assert.deepEqual(restored.game.sound, { bgm: true, heartbeat: true, volume: 48 });
     assert.ok((await request(base, '/api/host/state', { cookie })).host);
   });
 
@@ -160,6 +166,8 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     await act(base, cookie, game, 'reveal', 409);
     game = (await state()).game;
     assert.equal(game.reveal.correct, 'B');
+    assert.deepEqual(game.sound, { bgm: true, heartbeat: false, volume: 48 });
+    await request(base, '/api/host/sound', { cookie, body: { gameId: game.id, revision: game.revision, heartbeat: true }, status: 409 });
     const correct = (await state(alice)).player;
     assert.equal(correct.answer.correct, true);
     assert.equal(correct.points, 100);

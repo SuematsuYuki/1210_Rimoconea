@@ -19,6 +19,9 @@ erDiagram
         timestamptz created_at
         timestamptz started_at
         timestamptz finished_at
+        boolean bgm_enabled
+        integer sound_volume
+        boolean heartbeat_enabled
     }
     PLAYERS {
         uuid id PK
@@ -65,5 +68,6 @@ erDiagram
 | 回答時刻 | DBの時刻で、`response_ms` は受付開始から保存処理までの経過ミリ秒。CSVの日時はUTC。 |
 | 採点 | `correct` と `awarded_points` は発表までNULL。発表と同じトランザクションで採点し、順位に使う得点は保存済みポイントを合計する。 |
 | 復元と履歴 | 起動時は既存ゲームを再利用。新規作成時はポインターのみを付け替え、終了済みゲームとCSV用の回答を保持する。 |
+| 会場音響 | ゲーム単位でBGMのオン・オフ、音量、心音の状態を保存。心音の停止は発表時のトランザクションで行う。 |
 
 サーバーには64桁のランダムな参加トークンのSHA-256のみ保存する。トークンが同じ場合は登録を再利用し、ニックネームの重複を許可する。

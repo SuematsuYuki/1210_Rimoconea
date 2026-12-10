@@ -15,6 +15,11 @@ CREATE TABLE IF NOT EXISTS rimoconea.games (
   CHECK ((phase = 'FINISHED') = (finished_at IS NOT NULL))
 );
 
+ALTER TABLE rimoconea.games
+  ADD COLUMN IF NOT EXISTS bgm_enabled boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS sound_volume integer NOT NULL DEFAULT 35 CHECK (sound_volume BETWEEN 0 AND 100),
+  ADD COLUMN IF NOT EXISTS heartbeat_enabled boolean NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS rimoconea.questions (
   id uuid PRIMARY KEY,
   game_id uuid NOT NULL REFERENCES rimoconea.games(id),

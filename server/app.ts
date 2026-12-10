@@ -24,6 +24,13 @@ const actionInput = z.strictObject({
   name: safeText(80).optional(),
 });
 const passwordInput = z.strictObject({ password: z.string().min(1).max(200) });
+const soundInput = z.strictObject({
+  gameId: uuid,
+  revision: z.number().int().min(0),
+  bgm: z.boolean().optional(),
+  volume: z.number().int().min(0).max(100).optional(),
+  heartbeat: z.boolean().optional(),
+}).refine(({ bgm, volume, heartbeat }) => bgm !== undefined || volume !== undefined || heartbeat !== undefined);
 const jsonErrors = { message: { error: '操作が多すぎます。時間をおいて再試行してください。' } };
 
 export async function createQuizServer(config: Config) {
@@ -124,6 +131,12 @@ export async function createQuizServer(config: Config) {
     const data = actionInput.parse(req.body);
     await game.act(data);
     console.info('game_action', { gameId: data.gameId, action: data.action, revision: data.revision });
+    changed();
+    res.json({ ok: true });
+  });
+  app.post('/api/host/sound', requireHost, async (req, res) => {
+    const { gameId, revision, ...sound } = soundInput.parse(req.body);
+    await game.setSound(gameId, revision, sound);
     changed();
     res.json({ ok: true });
   });

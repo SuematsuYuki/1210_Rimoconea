@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { choices } from '../shared/game.js';
-import type { Action, Choice, GameHistory, Options, Phase, PlayerView, PublicGame, RankingEntry, Snapshot } from '../shared/game.js';
+import { canPlayHeartbeat, choices } from '../shared/game.js';
+import type { Action, Choice, GameHistory, Options, Phase, PlayerView, PublicGame, RankingEntry, Snapshot, SoundSettings } from '../shared/game.js';
 import type { Config } from './config.js';
 import type { Database, Queryable } from './db.js';
 import { loadQuestions } from './questions.js';
@@ -13,7 +13,10 @@ export class HttpError extends Error {
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-interface GameRow { id: string; name: string; phase: Phase; revision: number; current_question_id: string | null }
+interface GameRow {
+  id: string; name: string; phase: Phase; revision: number; current_question_id: string | null;
+  bgm_enabled: boolean; sound_volume: number; heartbeat_enabled: boolean;
+}
 interface QuestionRow {
   id: string; position: number; text: string; options: Options;
   points: number; correct_choice: Choice; explanation: string;
@@ -37,7 +40,8 @@ async function lockCurrent(tx: Queryable, lock: 'UPDATE' | 'SHARE') {
   );
   if (!pointer?.game_id) return null;
   const { rows: [game] } = await tx.query<GameRow>(
-    'SELECT id, name, phase, revision, current_question_id FROM rimoconea.games WHERE id = $1',
+    `SELECT id, name, phase, revision, current_question_id, bgm_enabled, sound_volume, heartbeat_enabled
+     FROM rimoconea.games WHERE id = $1`,
     [pointer.game_id],
   );
   if (!game) throw new Error('Current game is missing');
@@ -126,8 +130,24 @@ export class GameService {
       await tx.query(`
         UPDATE rimoconea.games SET phase = $2, revision = revision + 1, current_question_id = $3,
           started_at = CASE WHEN $2 = 'QUESTION_READY' THEN COALESCE(started_at, clock_timestamp()) ELSE started_at END,
-          finished_at = CASE WHEN $2 = 'FINISHED' THEN clock_timestamp() ELSE finished_at END
+          finished_at = CASE WHEN $2 = 'FINISHED' THEN clock_timestamp() ELSE finished_at END,
+          heartbeat_enabled = heartbeat_enabled AND $2 IN ('QUESTION_OPEN', 'QUESTION_CLOSED')
         WHERE id = $1`, [game.id, transition.to, questionId]);
+    });
+    this.cached = undefined;
+  }
+
+  async setSound(gameId: string, revision: number, sound: Partial<SoundSettings>) {
+    await this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'UPDATE');
+      if (game?.id !== gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
+      if (sound.heartbeat && (game.revision !== revision || !canPlayHeartbeat(game.phase))) {
+        throw new HttpError(409, '現在の進行状況では心音を開始できません。');
+      }
+      await tx.query(`
+        UPDATE rimoconea.games SET bgm_enabled = COALESCE($2, bgm_enabled),
+          sound_volume = COALESCE($3, sound_volume), heartbeat_enabled = COALESCE($4, heartbeat_enabled)
+        WHERE id = $1`, [game.id, sound.bgm ?? null, sound.volume ?? null, sound.heartbeat ?? null]);
     });
     this.cached = undefined;
   }
@@ -225,6 +245,7 @@ export class GameService {
         answers: new Map(answers.map((answer) => [answer.player_id, answer])),
         publicGame: {
           id: game.id, name: game.name, phase: game.phase, revision: game.revision,
+          sound: { bgm: game.bgm_enabled, volume: game.sound_volume, heartbeat: game.heartbeat_enabled },
           question: question ? {
             id: question.id, order: question.position, text: question.text, options: question.options, points: question.points,
           } : null,

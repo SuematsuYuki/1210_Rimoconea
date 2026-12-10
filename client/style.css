@@ -173,6 +173,14 @@ button.option:not(:disabled):hover { --edge: #c3b6ff; --fill: #383369; }
 .host-numbers strong { color: var(--gold); font-size: clamp(1.35rem, 4vw, 2rem); }
 .host-numbers small { font-size: .65em; color: #e6e1f5; }
 .new-game-label input { margin-top: 8px; }
+.host-audio { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 15px; }
+.host-audio-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.sound-active { color: var(--gold); border-color: #ab8954; }
+.secondary:disabled { opacity: .55; }
+.sound-volume { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; }
+.sound-volume label { flex: 1 0 140px; }
+.sound-volume output { color: var(--gold); }
+.sound-volume input { height: 30px; padding: 0; accent-color: var(--gold); }
 .host-qr, .screen-qr { display: grid; justify-items: center; text-align: center; gap: 14px; }
 .join-code { display: grid; justify-items: center; gap: 12px; min-width: 0; max-width: 100%; }
 .join-url { color: #d1c6ff; font-weight: 700; overflow-wrap: anywhere; }
@@ -201,6 +209,14 @@ button.option:not(:disabled):hover { --edge: #c3b6ff; --fill: #383369; }
 .screen-main { width: min(100%, 1920px); margin: auto; padding: clamp(18px, 3vw, 48px); display: grid; gap: 20px; }
 .screen-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 45px; }
 .screen-header .phase { font-size: clamp(.8rem, 1.6vw, 1.45rem); }
+.screen-audio { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px 14px; }
+.screen-audio details { max-width: min(330px, 100%); }
+.screen-audio details[open] { padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
+.screen-audio summary { color: var(--violet); cursor: pointer; }
+.screen-audio input[type="file"] { height: auto; padding: 5px; margin: 5px 0; }
+.screen-audio details .button { display: flex; margin-top: 5px; }
+.screen-audio .muted { overflow-wrap: anywhere; }
+.audio-error { color: var(--red); }
 .screen-brand { color: #ffedbb; font-weight: 800; font-size: clamp(1rem, 2.2vw, 2rem); overflow-wrap: anywhere; }
 .screen-lobby {
   display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: center;
