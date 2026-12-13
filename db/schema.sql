@@ -81,8 +81,12 @@ BEGIN
       AND conrelid = 'rimoconea.games'::regclass) THEN
     ALTER TABLE rimoconea.games ADD CONSTRAINT games_stage_finalist_fk
       FOREIGN KEY (id, finalist_id) REFERENCES rimoconea.players(game_id, id);
-    ALTER TABLE rimoconea.games ADD CONSTRAINT games_stage_context_check
-      CHECK ((stage = 'FINAL' AND source_game_id IS NOT NULL AND finalist_id IS NOT NULL)
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'games_stage_source_check'
+      AND conrelid = 'rimoconea.games'::regclass) THEN
+    ALTER TABLE rimoconea.games DROP CONSTRAINT IF EXISTS games_stage_context_check;
+    ALTER TABLE rimoconea.games ADD CONSTRAINT games_stage_source_check
+      CHECK ((stage = 'FINAL' AND source_game_id IS NOT NULL)
         OR (stage = 'INDIVIDUAL' AND source_game_id IS NULL AND finalist_id IS NULL));
   END IF;
 END

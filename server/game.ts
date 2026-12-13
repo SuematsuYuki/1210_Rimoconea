@@ -149,7 +149,7 @@ export class GameService {
   }
 
   private async copyGame(tx: Queryable, source: GameRow, questions: QuestionDraft[], finalist?: {
-    sourceGameId: string; oldPlayerId: string;
+    sourceGameId: string; oldPlayerId?: string;
   }) {
     const id = randomUUID();
     await tx.query(`
@@ -165,7 +165,7 @@ export class GameService {
         UPDATE rimoconea.games SET stage = 'FINAL', source_game_id = $2, finalist_id = (
           SELECT new.id FROM rimoconea.players new JOIN rimoconea.players old ON new.token_hash = old.token_hash
           WHERE new.game_id = $1 AND old.id = $3
-        ) WHERE id = $1`, [id, finalist.sourceGameId, finalist.oldPlayerId]);
+        ) WHERE id = $1`, [id, finalist.sourceGameId, finalist.oldPlayerId ?? null]);
     }
     await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [id]);
   }
@@ -214,8 +214,8 @@ export class GameService {
         WHERE id = $1`, [game.id]);
       if (input.action === 'reset') {
         if (game.phase === 'WAITING') throw new HttpError(409, 'すでに出題前の状態です。');
-        const finalist = game.source_game_id && game.finalist_id
-          ? { sourceGameId: game.source_game_id, oldPlayerId: game.finalist_id } : undefined;
+        const finalist = game.source_game_id
+          ? { sourceGameId: game.source_game_id, oldPlayerId: game.finalist_id ?? undefined } : undefined;
         await this.copyGame(tx, game, await readQuestions(tx, game.id), finalist);
         await tx.query('UPDATE rimoconea.games SET archived_at = clock_timestamp() WHERE id = $1', [game.id]);
         return;
@@ -226,16 +226,17 @@ export class GameService {
         return;
       }
       if (game.stage !== 'INDIVIDUAL') throw new HttpError(409, '個人戦からファイナルへ切り替えてください。');
-      const finalist = (await readRanking(tx, game.id)).slice(0, 3).find((entry) => entry.id === input.finalistId);
-      if (!finalist) throw new HttpError(409, '個人戦の上位3人から登壇者を選んでください。');
+      const finalist = input.finalistId
+        ? (await readRanking(tx, game.id)).slice(0, 3).find((entry) => entry.id === input.finalistId) : undefined;
+      if (input.finalistId && !finalist) throw new HttpError(409, '個人戦の上位3人から登壇者を選んでください。');
       const { rows: [previous] } = await tx.query<{ id: string }>(`
-        SELECT g.id FROM rimoconea.games g JOIN rimoconea.players p ON p.id = g.finalist_id
-        WHERE g.source_game_id = $1 AND p.token_hash = $2 AND g.archived_at IS NULL
-        ORDER BY g.created_at DESC LIMIT 1`, [game.id, finalist.token_hash]);
+        SELECT g.id FROM rimoconea.games g LEFT JOIN rimoconea.players p ON p.id = g.finalist_id
+        WHERE g.source_game_id = $1 AND p.token_hash IS NOT DISTINCT FROM $2 AND g.archived_at IS NULL
+        ORDER BY g.created_at DESC LIMIT 1`, [game.id, finalist?.token_hash ?? null]);
       if (previous) {
         await resumeGame(tx, previous.id);
       } else {
-        await this.copyGame(tx, game, await finalQuestions(tx, game.id), { sourceGameId: game.id, oldPlayerId: finalist.id });
+        await this.copyGame(tx, game, await finalQuestions(tx, game.id), { sourceGameId: game.id, oldPlayerId: finalist?.id });
       }
     });
     this.cached = undefined;
@@ -423,6 +424,7 @@ export class GameService {
       if (game.stage === 'FINAL' && 'token' in actor) {
         throw new HttpError(403, 'ファイナルの口頭回答は司会者が入力します。');
       }
+      if (game.stage === 'FINAL' && !game.finalist_id) throw new HttpError(409, '個人戦に戻って登壇者を選んでください。');
       const player = 'token' in actor ? await getPlayer(tx, game.id, actor.token) :
         game.finalist_id ? { id: game.finalist_id } : undefined;
       if (!player) throw new HttpError(401, '参加登録を確認してください。');
@@ -478,7 +480,7 @@ export class GameService {
         return entry;
       });
       const finalist = game.finalist_id ? entries.find((entry) => entry.id === game.finalist_id) : undefined;
-      const players = finalist ? [{ ...finalist, rank: 1 }] : entries;
+      const players = game.stage === 'INDIVIDUAL' ? entries : finalist ? [{ ...finalist, rank: 1 }] : [];
       let finalTotals: SnapshotData['finalTotals'] = null;
       if (finalist && game.source_game_id) {
         const sourceToken = ranked.find((row) => row.id === finalist.id)?.token_hash;

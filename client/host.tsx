@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { canPlayHeartbeat, choices, lifelineNames, type Action, type Choice, type LifelineKind, type PublicGame, type QuestionEditorData,
+import { canPlayHeartbeat, choices, lifelineNames, type Action, type Choice, type LifelineKind, type PublicGame,
   type RankingEntry, type SoundSettings } from '../shared/game.js';
-import { Distribution, FinalistBanner, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
+import { Distribution, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
 import { api, useLive } from './live.js';
 import { VenueAudioOutput } from './venue-audio.js';
 import { QuestionEditor } from './question-editor.js';
@@ -97,65 +97,32 @@ function StageControls({ game, players, disabled, switchStage }: {
 }) {
   const [finalistId, setFinalistId] = useState('');
   const topThree = players.slice(0, 3);
-  const [preview, setPreview] = useState<QuestionEditorData | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
-  const [previewError, setPreviewError] = useState('');
-  async function openPreview() {
-    setLoadingPreview(true);
-    setPreviewError('');
-    try {
-      const result = await api<QuestionEditorData>('/api/host/questions?target=final');
-      if (result.gameId === game.id) setPreview(result);
-    } catch (cause) {
-      setPreviewError((cause as Error).message);
-    } finally {
-      setLoadingPreview(false);
-    }
-  }
   return <section className="panel host-controls">
     <h2>ステージ切り替え</h2>
     <p className="muted">現在のステージ <strong>{game.stage === 'FINAL' ? 'ファイナル' : '個人戦'}</strong></p>
-    {game.finalist && <p>登壇者 <strong>{game.finalist.nickname}</strong></p>}
+    {game.stage === 'FINAL' && <p>登壇者 <strong>{game.finalist?.nickname ?? '未定'}</strong></p>}
     {game.stage === 'FINAL' ? <div className="host-audio-buttons"><button type="button" className="button secondary"
       disabled={disabled} onClick={() => switchStage('individual')}>個人戦に戻る</button></div> :
       <form className="host-hint" onSubmit={(event) => {
         event.preventDefault();
-        if (finalistId) switchStage('final', finalistId);
+        switchStage('final', finalistId || undefined);
       }}>
         <label>登壇者を選ぶ
           <select value={finalistId} onChange={(event) => setFinalistId(event.target.value)}
-            disabled={disabled || !topThree.length} required>
-            <option value="">個人戦の上位3人</option>
+            disabled={disabled || !topThree.length}>
+            <option value="">登壇者未定</option>
             {topThree.map((player) => <option key={player.id} value={player.id}>
               {player.rank}位 {player.nickname}（{number.format(player.points)} pt）
             </option>)}
           </select>
         </label>
-        <button type="submit" className="button gold-button" disabled={disabled || !finalistId}>ファイナルへ進む・再開</button>
+        <button type="submit" className="button gold-button" disabled={disabled}>ファイナルへ進む・再開</button>
       </form>}
     <div className="host-audio-buttons">
-      {game.stage === 'INDIVIDUAL' && <button type="button" className="button secondary" disabled={disabled || loadingPreview}
-        onClick={() => { if (preview) setPreview(null); else void openPreview(); }}>
-        {preview ? 'プレビューを閉じる' : 'ファイナル画面をプレビュー'}
-      </button>}
       <button type="button" className="button secondary"
       disabled={disabled || game.phase === 'WAITING'} onClick={() => {
         if (window.confirm('現在の結果を履歴に保存し、このステージの第1問からやり直しますか？')) switchStage('reset');
       }}>第1問からやり直す</button></div>
-    {previewError && <Notice error>{previewError}</Notice>}
-    {preview && <FinalPreview game={game} questions={preview.questions}
-      nickname={players.find((player) => player.id === finalistId)?.nickname ?? '登壇者'} />}
-  </section>;
-}
-
-function FinalPreview({ game, questions, nickname }: {
-  game: PublicGame; questions: QuestionEditorData['questions']; nickname: string;
-}) {
-  const sample: PublicGame = { ...game, stage: 'FINAL', speedBonusEnabled: false, finalist: { nickname },
-    question: questions[0], questionNumber: 1, questionCount: questions.length, reveal: null,
-    lifelines: { used: [], eliminated: [], hint: null, audience: null } };
-  return <section className="panel screen-question" aria-label="ファイナル画面のプレビュー">
-    <FinalistBanner game={sample} /><QuestionHeading game={sample} /><OptionsPanel game={sample} />
   </section>;
 }
 
@@ -165,6 +132,7 @@ function FinalHostAnswer({ game, disabled, save }: {
   const [choice, setChoice] = useState<Choice>();
   const eliminated = game.lifelines?.eliminated ?? [];
   if (!game.question || game.stage !== 'FINAL' || game.phase !== 'QUESTION_OPEN' || game.lifelines?.audience?.open) return null;
+  if (!game.finalist) return <Notice>回答を記録するには、個人戦に戻って登壇者を選んでください。</Notice>;
   return <section className="host-lifelines" aria-label="登壇者の回答を入力">
     <h2>登壇者の回答を入力</h2>
     {game.answeredCount > 0 ? <Notice>回答を受け付けました。</Notice> : <>

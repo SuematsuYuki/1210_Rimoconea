@@ -23,6 +23,29 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
     game = await active();
   };
 
+  const initial = game.id;
+  await stage('final');
+  game = await active();
+  const unassignedFinal = game.id;
+  assert.equal(game.stage, 'FINAL');
+  assert.equal(game.finalist, null);
+  assert.equal(game.playerCount, 0);
+  await move('start');
+  assert.equal(game.phase, 'QUESTION_OPEN');
+  await request(base, '/api/host/answer', {
+    cookie, body: { gameId: game.id, questionId: game.question.id, choice: 'A' }, status: 409,
+  });
+  await stage('individual');
+  game = await active();
+  assert.equal(game.id, initial);
+  assert.equal(game.phase, 'WAITING');
+  await stage('final');
+  game = await active();
+  assert.equal(game.id, unassignedFinal);
+  assert.equal(game.phase, 'QUESTION_OPEN');
+  await stage('individual');
+  game = await active();
+
   await request(base, '/api/host/questions?target=current', { status: 401 });
   const original = await editor('current');
   const currentQuestions = [{ ...original.questions[0], text: '編集した第1問' }, original.questions[1]];

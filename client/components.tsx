@@ -33,9 +33,9 @@ export function Phase({ game }: { game: PublicGame }) {
 }
 
 export function FinalistBanner({ game }: { game: PublicGame }) {
-  if (!game.finalist) return null;
+  if (game.stage !== 'FINAL') return null;
   return <div className="finalist-banner">
-    <span>ファイナルステージ</span><strong>{game.finalist.nickname}</strong>
+    <span>ファイナルステージ</span>{game.finalist && <strong>{game.finalist.nickname}</strong>}
   </div>;
 }
 

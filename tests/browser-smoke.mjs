@@ -86,10 +86,11 @@ try {
   await alice.getByText('参加が完了しました', { exact: true }).waitFor();
   await host.getByLabel('管理者パスワード').fill(password);
   await host.getByRole('button', { name: 'ログイン' }).click();
-  await host.getByRole('button', { name: 'ファイナル画面をプレビュー' }).click();
-  await host.getByRole('region', { name: 'ファイナル画面のプレビュー' }).getByText('ファイナルステージ', { exact: true }).waitFor();
+  await host.getByRole('button', { name: 'ファイナルへ進む・再開' }).click();
+  await screen.getByRole('heading', { name: 'まもなくファイナル開始' }).waitFor();
+  await alice.getByText('会場スクリーンをご覧ください。', { exact: true }).waitFor();
+  await host.getByRole('button', { name: '個人戦に戻る' }).click();
   await qr.waitFor();
-  await host.getByRole('button', { name: 'プレビューを閉じる' }).click();
   await host.getByText('現在のステージの問題を編集', { exact: true }).click();
   await host.getByLabel('問題文', { exact: true }).fill('編集テスト：1円玉の主な材料は何でしょう？');
   await host.getByLabel('問題を選択').selectOption('2');

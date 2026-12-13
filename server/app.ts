@@ -26,7 +26,7 @@ const questionInput = z.strictObject({
 const stageInput = z.strictObject({
   gameId: uuid, revision: z.number().int().min(0), action: z.enum(['reset', 'final', 'individual']),
   finalistId: uuid.optional(),
-}).refine(({ action, finalistId }) => (action === 'final') === (finalistId !== undefined));
+}).refine(({ action, finalistId }) => finalistId === undefined || action === 'final');
 const lifelineInput = z.strictObject({
   gameId: uuid, revision: z.number().int().min(0), kind: z.enum([...lifelineKinds, 'closeAudience']),
   hint: safeText(140).optional(),
