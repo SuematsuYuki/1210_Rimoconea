@@ -90,7 +90,7 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     assert.deepEqual(outcomes.sort(), [200, 409]);
     await change;
     game = (await state()).game;
-    assert.equal(game.phase, 'QUESTION_READY');
+    assert.equal(game.phase, 'QUESTION_OPEN');
     assert.equal(game.revision, 1);
     assert.equal(game.questionCount, 10);
     const resumed = await request(base, '/api/player/join', { token: carol, body: { gameId: game.id, nickname: '再入場' } });
@@ -101,9 +101,6 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
   let answer;
   await t.test('受付開始から締切まで。DB保存、再送、正解データの非公開', async () => {
     answer = { gameId: game.id, questionId: game.question.id, choice: 'B' };
-    await request(base, '/api/player/answer', { token: alice, body: answer, status: 409 });
-    await act(base, cookie, game, 'open');
-    game = (await state()).game;
     assert.equal(game.phase, 'QUESTION_OPEN');
     assert.equal(game.reveal, null);
     assert.equal(game.rankings, null);
@@ -181,10 +178,10 @@ test('クイズの全進行、権限、再接続、永続DBでの再起動とア
     await act(base, cookie, game, 'finish', 409);
     let bobPoints;
     for (let round = 2; round <= game.questionCount; round++) {
-      for (const action of ['next', 'open', 'close', 'reveal']) {
+      for (const action of ['next', 'close', 'reveal']) {
         await act(base, cookie, game, action);
         game = (await state()).game;
-        if (round === 2 && action === 'open') {
+        if (round === 2 && action === 'next') {
           await request(base, '/api/player/answer', {
             token: bob, body: { gameId: game.id, questionId: game.question.id, choice: 'A' },
           });

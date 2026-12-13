@@ -55,7 +55,6 @@ test('回答確定の直後にプロセスを強制終了しても、状態と�
   const player = await request(base, '/api/player/join', { token, body: { gameId: game.id, nickname: '再起動テスト' } });
   await act(base, cookie, game, 'start');
   ({ game } = await request(base, '/api/state'));
-  await act(base, cookie, game, 'open');
   const body = { gameId: game.id, questionId: game.question.id, choice: 'B' };
   await request(base, '/api/player/answer', { token, body });
   await stop(processInstance.child);

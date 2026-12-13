@@ -40,7 +40,6 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   assert.equal(game.questionCount, 2);
   const running = await editor('current');
   await save(running, 'current', currentQuestions, 409);
-  await move('open');
   const old = game;
   const firstAnswer = () => ({ gameId: game.id, questionId: game.question.id, choice: 'B' });
   await request(base, '/api/player/answer', { token: players[0].token, body: firstAnswer() });
@@ -59,9 +58,18 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   await move('start');
   assert.notEqual(game.question.id, old.question.id);
   assert.equal(game.question.text, '編集した第1問');
-  await move('open');
   const individualAnswer = firstAnswer();
   await request(base, '/api/player/answer', { token: players[0].token, body: individualAnswer });
+  const ranking = (await request(base, '/api/host/state', { cookie })).host.players;
+  await stage('final', ranking[0].id);
+  const pausedFinal = await active();
+  assert.equal(pausedFinal.stage, 'FINAL');
+  game = pausedFinal;
+  await stage('individual');
+  game = await active();
+  assert.equal(game.id, individualAnswer.gameId);
+  assert.equal(game.phase, 'QUESTION_OPEN');
+  assert.equal(game.answeredCount, 1);
   await move('close');
   await move('reveal');
   const individual = game;
@@ -76,7 +84,6 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   assert.equal((await request(base, '/api/state', { token: players[1].token })).player.canAnswer, false);
   await move('start');
   assert.equal(game.question.text, '登壇者への質問');
-  await move('open');
   const finalAnswer = { gameId: game.id, questionId: game.question.id, choice: 'A' };
   const visitor = newToken();
   await request(base, '/api/player/join', { token: visitor, body: { gameId: game.id, nickname: '会場の来場者' }, status: 403 });
@@ -93,7 +100,7 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   await stage('individual');
   game = await active();
   assert.equal(game.id, individual.id);
-  assert.equal(game.phase, 'FINISHED');
+  assert.equal(game.phase, 'ANSWER_REVEALED');
   assert.deepEqual(game.rankings, individual.rankings);
   await stage('final', individual.rankings[0].id);
   game = await active();
@@ -108,6 +115,13 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
     individual: individual.rankings[0].points, final: 250, combined: individual.rankings[0].points + 250,
   });
   assert.equal((await request(base, '/api/state', { token: players[0].token })).player.answer.speedBonus, 0);
+  await stage('individual');
+  game = await active();
+  await stage('final', individual.rankings[0].id);
+  game = await active();
+  assert.equal(game.id, finalAnswer.gameId);
+  assert.equal(game.phase, 'FINISHED');
+  assert.equal(game.rankings[0].points, 250);
 });
 
 test('ブラウザBGMのアップロードは司会者専用で、再起動後も音源が残る', async (t) => {

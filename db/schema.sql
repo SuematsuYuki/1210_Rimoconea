@@ -24,7 +24,8 @@ ALTER TABLE rimoconea.games
   ADD COLUMN IF NOT EXISTS finalist_id uuid,
   ADD COLUMN IF NOT EXISTS question_revision integer NOT NULL DEFAULT 0 CHECK (question_revision >= 0),
   ADD COLUMN IF NOT EXISTS final_questions jsonb CHECK (jsonb_typeof(final_questions) = 'array'),
-  ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+  ADD COLUMN IF NOT EXISTS archived_at timestamptz,
+  ADD COLUMN IF NOT EXISTS paused_at timestamptz;
 
 DO $$
 BEGIN

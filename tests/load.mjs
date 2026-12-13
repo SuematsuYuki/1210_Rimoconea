@@ -113,7 +113,6 @@ try {
   const questionCount = game.questionCount;
   for (let round = 1; round <= questionCount; round++) {
     await move(round === 1 ? 'start' : 'next');
-    await move('open');
     const question = game.question;
     const pending = players.map(async (player) => {
       const before = performance.now();

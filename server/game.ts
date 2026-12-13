@@ -31,11 +31,11 @@ interface LifelineRow {
 interface VoteRow { player_id: string; choice: Choice }
 
 const transitions: Record<Action, { from: Phase; to: Phase }> = {
-  start: { from: 'WAITING', to: 'QUESTION_READY' },
+  start: { from: 'WAITING', to: 'QUESTION_OPEN' },
   open: { from: 'QUESTION_READY', to: 'QUESTION_OPEN' },
   close: { from: 'QUESTION_OPEN', to: 'QUESTION_CLOSED' },
   reveal: { from: 'QUESTION_CLOSED', to: 'ANSWER_REVEALED' },
-  next: { from: 'ANSWER_REVEALED', to: 'QUESTION_READY' },
+  next: { from: 'ANSWER_REVEALED', to: 'QUESTION_OPEN' },
   finish: { from: 'ANSWER_REVEALED', to: 'FINISHED' },
   new: { from: 'FINISHED', to: 'WAITING' },
 };
@@ -61,6 +61,20 @@ async function readRanking(tx: Queryable, gameId: string) {
     FROM rimoconea.players p LEFT JOIN rimoconea.answers a ON a.player_id = p.id
     WHERE p.game_id = $1 GROUP BY p.id ORDER BY points DESC, p.joined_at, p.id`, [gameId]);
   return rows;
+}
+
+async function resumeGame(tx: Queryable, gameId: string) {
+  await tx.query(`
+    UPDATE rimoconea.questions q SET opened_at = CASE WHEN g.phase = 'QUESTION_READY' THEN clock_timestamp()
+      ELSE q.opened_at + (clock_timestamp() - g.paused_at) END
+    FROM rimoconea.games g WHERE g.id = $1 AND q.id = g.current_question_id
+      AND (g.phase = 'QUESTION_READY' OR (g.phase = 'QUESTION_OPEN' AND g.paused_at IS NOT NULL))`, [gameId]);
+  await tx.query(`
+    UPDATE rimoconea.games SET paused_at = NULL,
+      phase = CASE WHEN phase = 'QUESTION_READY' THEN 'QUESTION_OPEN' ELSE phase END,
+      revision = revision + 1
+    WHERE id = $1 AND (paused_at IS NOT NULL OR phase = 'QUESTION_READY')`, [gameId]);
+  await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [gameId]);
 }
 
 async function finalQuestions(tx: Queryable, gameId: string) {
@@ -120,7 +134,9 @@ export class GameService {
 
   async initialize() {
     await this.db.transaction(async (tx) => {
-      if (!await lockCurrent(tx, 'UPDATE')) await this.create(tx, this.config.GAME_NAME);
+      const active = await lockCurrent(tx, 'UPDATE');
+      if (!active) await this.create(tx, this.config.GAME_NAME);
+      else if (active.phase === 'QUESTION_READY') await resumeGame(tx, active.id);
     });
   }
 
@@ -192,7 +208,10 @@ export class GameService {
       if (!game || game.id !== input.gameId || game.revision !== input.revision) {
         throw new HttpError(409, '進行状況が更新されました。画面を確認してください。');
       }
-      await tx.query('UPDATE rimoconea.games SET heartbeat_enabled = false WHERE id = $1', [game.id]);
+      await tx.query(`
+        UPDATE rimoconea.games SET heartbeat_enabled = false, revision = revision + 1,
+          paused_at = CASE WHEN phase = 'QUESTION_OPEN' THEN clock_timestamp() ELSE NULL END
+        WHERE id = $1`, [game.id]);
       if (input.action === 'reset') {
         if (game.phase === 'WAITING') throw new HttpError(409, 'すでに出題前の状態です。');
         const finalist = game.source_game_id && game.finalist_id
@@ -203,25 +222,18 @@ export class GameService {
       }
       if (input.action === 'individual') {
         if (!game.source_game_id) throw new HttpError(409, 'ファイナルステージでのみ個人戦に戻れます。');
-        await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [game.source_game_id]);
+        await resumeGame(tx, game.source_game_id);
         return;
       }
-      if (game.stage !== 'INDIVIDUAL' || (game.phase !== 'ANSWER_REVEALED' && game.phase !== 'FINISHED')) {
-        throw new HttpError(409, '個人戦の正解発表後にファイナルへ進めます。');
-      }
+      if (game.stage !== 'INDIVIDUAL') throw new HttpError(409, '個人戦からファイナルへ切り替えてください。');
       const finalist = (await readRanking(tx, game.id)).slice(0, 3).find((entry) => entry.id === input.finalistId);
       if (!finalist) throw new HttpError(409, '個人戦の上位3人から登壇者を選んでください。');
-      if (game.phase === 'ANSWER_REVEALED') {
-        await tx.query(`
-          UPDATE rimoconea.games SET phase = 'FINISHED', finished_at = clock_timestamp(), revision = revision + 1
-          WHERE id = $1`, [game.id]);
-      }
       const { rows: [previous] } = await tx.query<{ id: string }>(`
         SELECT g.id FROM rimoconea.games g JOIN rimoconea.players p ON p.id = g.finalist_id
-        WHERE g.source_game_id = $1 AND p.token_hash = $2 AND g.phase <> 'FINISHED' AND g.archived_at IS NULL
+        WHERE g.source_game_id = $1 AND p.token_hash = $2 AND g.archived_at IS NULL
         ORDER BY g.created_at DESC LIMIT 1`, [game.id, finalist.token_hash]);
       if (previous) {
-        await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [previous.id]);
+        await resumeGame(tx, previous.id);
       } else {
         await this.copyGame(tx, game, await finalQuestions(tx, game.id), { sourceGameId: game.id, oldPlayerId: finalist.id });
       }
@@ -260,7 +272,7 @@ export class GameService {
           questionId = next.id;
         }
       }
-      if (input.action === 'open') {
+      if (transition.to === 'QUESTION_OPEN') {
         await tx.query('UPDATE rimoconea.questions SET opened_at = clock_timestamp() WHERE id = $1', [questionId]);
       }
       if (input.action === 'reveal') {
@@ -285,7 +297,7 @@ export class GameService {
       }
       await tx.query(`
         UPDATE rimoconea.games SET phase = $2, revision = revision + 1, current_question_id = $3,
-          started_at = CASE WHEN $2 = 'QUESTION_READY' THEN COALESCE(started_at, clock_timestamp()) ELSE started_at END,
+          started_at = COALESCE(started_at, clock_timestamp()),
           finished_at = CASE WHEN $2 = 'FINISHED' THEN clock_timestamp() ELSE finished_at END,
           heartbeat_enabled = heartbeat_enabled AND $2 IN ('QUESTION_OPEN', 'QUESTION_CLOSED')
         WHERE id = $1`, [game.id, transition.to, questionId]);

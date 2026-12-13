@@ -30,8 +30,6 @@ test('個人戦の速度ボーナスは正解だけに付き、30秒境界と順
   }
   await act(fixture.base, cookie, game, 'start');
   ({ game } = await request(fixture.base, '/api/state'));
-  await act(fixture.base, cookie, game, 'open');
-  ({ game } = await request(fixture.base, '/api/state'));
   for (const player of players) {
     await request(fixture.base, '/api/player/answer', {
       token: player.token, body: { gameId: game.id, questionId: game.question.id, choice: player.choice },

@@ -33,8 +33,6 @@ test('司会者がライフラインを選び、投票と採点は独立して�
   assert.equal(new Set(game.lifelines.eliminated).size, 2);
   assert.ok(!game.lifelines.eliminated.includes('B'));
   assert.equal(game.reveal, null);
-  await act(fixture.base, cookie, game, 'open');
-  game = await state();
   await lifeline('audience');
   await act(fixture.base, cookie, game, 'close', 409);
   const vote = { gameId: game.id, questionId: game.question.id, choice: 'B' };

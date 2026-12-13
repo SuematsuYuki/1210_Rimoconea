@@ -86,6 +86,10 @@ try {
   await alice.getByText('参加が完了しました', { exact: true }).waitFor();
   await host.getByLabel('管理者パスワード').fill(password);
   await host.getByRole('button', { name: 'ログイン' }).click();
+  await host.getByRole('button', { name: 'ファイナル画面をプレビュー' }).click();
+  await host.getByRole('region', { name: 'ファイナル画面のプレビュー' }).getByText('ファイナルステージ', { exact: true }).waitFor();
+  await qr.waitFor();
+  await host.getByRole('button', { name: 'プレビューを閉じる' }).click();
   await host.getByText('現在のステージの問題を編集', { exact: true }).click();
   await host.getByLabel('問題文', { exact: true }).fill('編集テスト：1円玉の主な材料は何でしょう？');
   await host.getByLabel('問題を選択').selectOption('2');
@@ -122,13 +126,13 @@ try {
   await host.getByRole('button', { name: 'ヒント公開', exact: true }).click();
   await screen.getByText('持つと軽く感じる金属です。', { exact: true }).waitFor();
   await host.getByRole('button', { name: '会場投票', exact: true }).click();
+  await alice.getByRole('button', { name: '会場投票に送信' }).waitFor();
   await alice.getByRole('button', { name: 'B アルミニウム' }).click();
   await alice.getByRole('button', { name: '会場投票に送信' }).click();
   await alice.getByText('投票 B を受け付けました。', { exact: true }).waitFor();
   await host.getByRole('button', { name: '投票を締め切る（1票）' }).click();
   await screen.getByRole('heading', { name: '会場投票の結果 （1票）' }).waitFor();
   assert.equal(await screen.getByRole('button').count(), 0);
-  await host.getByRole('button', { name: '回答受付を開始' }).click();
   await bob.locator('.phase-question_open').waitFor();
   await bob.getByLabel('ニックネーム').fill('Chromium テスト');
   await bob.getByRole('button', { name: 'ゲームに参加する' }).click();
@@ -174,7 +178,6 @@ try {
   await screen.locator('.option.eliminated').nth(1).waitFor();
   assert.equal(await screen.locator('.option.eliminated').count(), 2);
   assert.equal(await screen.getByRole('button').count(), 0);
-  await host.getByRole('button', { name: '回答受付を開始' }).click();
   await alice.getByRole('button', { name: 'A 琵琶湖' }).click();
   await alice.getByRole('button', { name: 'ファイナルアンサー' }).click();
   await alice.getByText('回答 A を受け付けました。', { exact: true }).waitFor();
@@ -184,11 +187,9 @@ try {
   await currentStandings.getByText('総合点', { exact: true }).waitFor();
   await currentStandings.locator('.ranking li').first().getByText('WebKit テスト', { exact: true }).waitFor();
   await host.getByLabel('登壇者を選ぶ').selectOption({ index: 1 });
-  host.once('dialog', (dialog) => void dialog.accept());
   await host.getByRole('button', { name: 'ファイナルへ進む・再開' }).click();
   await screen.locator('.finalist-banner').getByText('WebKit テスト', { exact: true }).waitFor();
   await host.getByRole('button', { name: 'ゲームを開始して第1問を出題' }).click();
-  await host.getByRole('button', { name: '回答受付を開始' }).click();
   for (const page of [alice, bob]) {
     await page.getByText('会場スクリーンをご覧ください。', { exact: true }).waitFor();
     assert.equal(await page.locator('.question-heading, .options').count(), 0);
@@ -198,10 +199,9 @@ try {
   assert.equal(await host.getByRole('button', { name: 'B エクアドル', exact: true }).count(), 1);
   await host.getByRole('button', { name: '登壇者のファイナルアンサーを確定' }).click();
   await host.getByText('回答を受け付けました。', { exact: true }).waitFor();
-  await host.getByRole('button', { name: '個人戦の結果に戻る' }).click();
-  await screen.getByRole('heading', { name: '最終ランキング' }).waitFor();
-  await alice.getByRole('heading', { name: /最終順位/ }).waitFor();
-  await host.getByRole('region', { name: '最終順位' }).getByText('総合点', { exact: true }).waitFor();
+  await host.getByRole('button', { name: '個人戦に戻る' }).click();
+  await screen.getByRole('heading', { name: '日本で最も面積が大きい湖はどれでしょう？' }).waitFor();
+  await alice.locator('.answer-result.correct').getByText('正解', { exact: true }).waitFor();
   await host.getByLabel('登壇者を選ぶ').selectOption({ index: 1 });
   await host.getByRole('button', { name: 'ファイナルへ進む・再開' }).click();
   await host.getByRole('heading', { name: '登壇者の回答を入力' }).waitFor();

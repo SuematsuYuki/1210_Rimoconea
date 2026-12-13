@@ -23,11 +23,10 @@ Socket.IO は変更を各画面へ知らせる。ブラウザは通知時、再�
 ```mermaid
 stateDiagram-v2
     [*] --> WAITING
-    WAITING --> QUESTION_READY: 開始して第1問を出題
-    QUESTION_READY --> QUESTION_OPEN: 受付開始
+    WAITING --> QUESTION_OPEN: 第1問を出題して受付開始
     QUESTION_OPEN --> QUESTION_CLOSED: 受付締切
     QUESTION_CLOSED --> ANSWER_REVEALED: 採点と正解発表
-    ANSWER_REVEALED --> QUESTION_READY: 残問がある場合は次を出題
+    ANSWER_REVEALED --> QUESTION_OPEN: 次の問題を出題して受付開始
     ANSWER_REVEALED --> FINISHED: 最終問の発表後に終了
     FINISHED --> [*]
     note right of FINISHED

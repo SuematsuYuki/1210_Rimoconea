@@ -19,8 +19,7 @@ test('途中参加は出題中・回答受付中・締切後・発表後に可�
   });
 
   await move('start');
-  await join(newToken(), '出題中の参加者');
-  await move('open');
+  await join(newToken(), '第1問で参加');
   const alice = newToken();
   const firstRegistration = await join(alice, '回答受付中の参加者');
   await submit(alice, 'B');
@@ -42,7 +41,6 @@ test('途中参加は出題中・回答受付中・締切後・発表後に可�
   assert.equal((await state(carol)).player.answer, null);
   assert.equal((await state()).game.playerCount, 4);
   await move('next');
-  await move('open');
   await submit(bob, 'A');
   await submit(carol, 'A');
   assert.equal((await state()).game.answeredCount, 2);
