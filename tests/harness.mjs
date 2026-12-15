@@ -20,6 +20,7 @@ export async function fixtureConfig(overrides = {}) {
     LOCAL_DATA_DIR: dataDirectory,
     HOST_PASSWORD: password,
     SESSION_SECRET: 'local-integration-configuration-only',
+    QUESTION_FILE: 'tests/fixtures/sample-questions.json',
     ...overrides,
   });
 }

@@ -15,6 +15,7 @@ const schema = z.object({
   PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
   GAME_NAME: z.string().trim().min(1).max(80).default('クイズ＄リモコネア'),
   QUESTION_FILE: z.string().min(1).default('questions/sample.json'),
+  GAME_HISTORY_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(90),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env) {

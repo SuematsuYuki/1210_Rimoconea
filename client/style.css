@@ -157,6 +157,10 @@ input::placeholder { color: #9ca4c1; }
 .quiz-markdown :is(ul, ol) { padding-inline-start: 1.45em; }
 .quiz-markdown blockquote { margin-inline: 0; padding-inline-start: .75em; border-inline-start: 3px solid currentColor; }
 .quiz-markdown pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.quiz-highlight { color: #251800; background: #ffe389; border-radius: .15em; padding-inline: .12em; }
+.quiz-pink { color: #ffb5d8; }
+.quiz-blue { color: #a5deff; }
+.quiz-green { color: #b0f2a6; }
 .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
 .option {
   --edge: #666bb4;

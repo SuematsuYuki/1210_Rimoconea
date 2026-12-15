@@ -1,19 +1,33 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import Markdown from 'react-markdown';
+import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import { choices, maxSpeedBonus, phaseLabels, type Choice, type PublicGame, type RankingEntry } from '../shared/game.js';
 import { api } from './live.js';
 
 export const number = new Intl.NumberFormat('ja-JP');
 
+export const questionDecorations = [
+  { id: 'highlight', label: 'ハイライト' }, { id: 'pink', label: 'ピンク' },
+  { id: 'blue', label: '水色' }, { id: 'green', label: '緑' },
+] as const;
+
+const decoratedText: Components = {
+  a({ href, children }) {
+    const decoration = questionDecorations.find(({ id }) => href === `#quiz-${id}`);
+    if (decoration?.id === 'highlight') return <mark className="quiz-highlight">{children}</mark>;
+    return decoration ? <span className={`quiz-${decoration.id}`}>{children}</span> : <>{children}</>;
+  },
+};
+
 export function QuizText({ text }: { text: string }) {
-  return <Markdown allowedElements={['strong', 'em', 'code', 'br']} remarkPlugins={[remarkBreaks]}
+  return <Markdown allowedElements={['strong', 'em', 'code', 'br', 'a']} components={decoratedText} remarkPlugins={[remarkBreaks]}
     skipHtml unwrapDisallowed>{text}</Markdown>;
 }
 
 export function QuizMarkdown({ text, className = '' }: { text: string; className?: string }) {
   return <div className={'quiz-markdown ' + className}><Markdown remarkPlugins={[remarkBreaks]}
-    allowedElements={['p', 'strong', 'em', 'code', 'pre', 'br', 'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr']}
+    allowedElements={['p', 'strong', 'em', 'code', 'pre', 'br', 'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'a']}
+    components={decoratedText}
     skipHtml unwrapDisallowed>{text}</Markdown></div>;
 }
 

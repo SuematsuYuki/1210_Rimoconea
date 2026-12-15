@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { choices, type Choice, type QuestionDraft, type QuestionEditorData, type QuestionHistoryEntry, type QuestionTarget } from '../shared/game.js';
-import { Notice, QuestionText, QuizMarkdown, QuizText } from './components.js';
+import { Notice, QuestionText, QuizMarkdown, QuizText, questionDecorations } from './components.js';
 import { api } from './live.js';
 
 const historyDate = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 'short' });
@@ -10,6 +10,7 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
   gameId: string; target: QuestionTarget; editable: boolean; refresh: () => void;
 }) {
   const id = useId();
+  const questionInput = useRef<HTMLTextAreaElement>(null);
   const [opened, setOpened] = useState(false);
   const [data, setData] = useState<QuestionEditorData | null>(null);
   const [version, setVersion] = useState(0);
@@ -49,6 +50,33 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
 
   function update(patch: Partial<QuestionDraft>) {
     if (data) replace(data.questions.map((item, index) => index === selected ? { ...item, ...patch } : item));
+  }
+
+  function decorate(style: typeof questionDecorations[number]['id']) {
+    const input = questionInput.current;
+    if (!input || !question) return;
+    const { selectionStart: start, selectionEnd: end } = input;
+    const selection = question.text.slice(start, end);
+    if (!selection.trim()) {
+      setError('問題文で装飾したい文字を選択してください。');
+      input.focus();
+      return;
+    }
+    if (/\r|\n/.test(selection)) {
+      setError('文字装飾は1行ずつ適用してください。');
+      return;
+    }
+    const decorated = `[${selection.replace(/[\\[\]]/g, '\\$&')}](#quiz-${style})`;
+    const text = question.text.slice(0, start) + decorated + question.text.slice(end);
+    if (text.length > input.maxLength) {
+      setError(`装飾を含めて${input.maxLength}文字以内にしてください。`);
+      return;
+    }
+    update({ text });
+    requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(start + decorated.length, start + decorated.length);
+    });
   }
 
   function move(offset: number) {
@@ -185,8 +213,15 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
         }}>問題を追加</button>
       </div>
       <div><label htmlFor={id + '-text'}>問題文</label>
-        <textarea id={id + '-text'} disabled={disabled} maxLength={400} value={question.text}
+        <textarea ref={questionInput} id={id + '-text'} disabled={disabled} maxLength={400} value={question.text}
           onChange={(event) => update({ text: event.target.value })} />
+        <div className="host-audio-buttons" role="group" aria-label="問題文の文字装飾">
+          {questionDecorations.map(({ id, label }) => <button key={id} type="button" className="button secondary"
+            disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={() => decorate(id)}>
+            <span className={`quiz-${id}`}>{label}</span>
+          </button>)}
+        </div>
+        <p className="muted">問題文で文字を選択して、装飾ボタンを押してください。</p>
       </div>
       <div className="editor-options">
         {choices.map((choice) => <label key={choice}>選択肢 {choice}

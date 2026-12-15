@@ -132,6 +132,34 @@ export class GameService {
 
   constructor(private db: Database, private config: Config) {}
 
+  async pruneGameHistory() {
+    const days = this.config.GAME_HISTORY_RETENTION_DAYS;
+    if (!days) return 0;
+    const count = await this.db.transaction(async (tx) => {
+      const active = await lockCurrent(tx, 'UPDATE');
+      if (!active) return 0;
+      const { rows } = await tx.query<{ id: string }>(`
+        SELECT g.id FROM rimoconea.games g
+        WHERE g.id <> $1 AND g.source_game_id IS DISTINCT FROM $1
+          AND GREATEST(g.finished_at, g.archived_at) < now() - make_interval(days => $2)
+          AND g.id NOT IN (SELECT id FROM rimoconea.games ORDER BY created_at DESC, id DESC LIMIT 30)
+          AND NOT EXISTS (SELECT 1 FROM rimoconea.games child WHERE child.source_game_id = g.id)
+        ORDER BY GREATEST(g.finished_at, g.archived_at), g.id LIMIT 10`, [active.id, days]);
+      if (!rows.length) return 0;
+      const ids = rows.map((row) => row.id);
+      await tx.query(`UPDATE rimoconea.games SET current_question_id = NULL, finalist_id = NULL,
+        phase = 'WAITING', started_at = NULL, finished_at = NULL WHERE id = ANY($1::uuid[])`, [ids]);
+      // Delete dependents before their parent while holding the game transition lock.
+      for (const table of ['question_backups', 'audience_votes', 'lifelines', 'answers', 'questions', 'players']) {
+        await tx.query(`DELETE FROM rimoconea.${table} WHERE game_id = ANY($1::uuid[])`, [ids]);
+      }
+      await tx.query('DELETE FROM rimoconea.games WHERE id = ANY($1::uuid[])', [ids]);
+      return ids.length;
+    });
+    if (count) this.cached = undefined;
+    return count;
+  }
+
   async initialize() {
     await this.db.transaction(async (tx) => {
       const active = await lockCurrent(tx, 'UPDATE');
@@ -609,16 +637,18 @@ export class GameService {
   }
 
   async csv(gameId: string) {
-    const { rows: [game] } = await this.db.query('SELECT id FROM rimoconea.games WHERE id = $1', [gameId]);
-    if (!game) throw new HttpError(404, 'ゲームが見つかりません。');
-    const { rows } = await this.db.query<Record<string, string | number | boolean | null>>(`
-      SELECT a.game_id, a.player_id, p.nickname, q.source_id, q.position, q.text, a.choice,
-        a.correct, a.awarded_points, a.response_ms,
-        to_char(a.answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS answered_at_utc, a.speed_bonus
-      FROM rimoconea.answers a
-      JOIN rimoconea.players p ON p.id = a.player_id
-      JOIN rimoconea.questions q ON q.id = a.question_id
-      WHERE a.game_id = $1 ORDER BY q.position, a.answered_at, a.id`, [gameId]);
+    const { rows } = await this.db.transaction(async (tx) => {
+      const { rows: [game] } = await tx.query('SELECT id FROM rimoconea.games WHERE id = $1 FOR SHARE', [gameId]);
+      if (!game) throw new HttpError(404, 'ゲームが見つかりません。');
+      return tx.query<Record<string, string | number | boolean | null>>(`
+        SELECT a.game_id, a.player_id, p.nickname, q.source_id, q.position, q.text, a.choice,
+          a.correct, a.awarded_points, a.response_ms,
+          to_char(a.answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS answered_at_utc, a.speed_bonus
+        FROM rimoconea.answers a
+        JOIN rimoconea.players p ON p.id = a.player_id
+        JOIN rimoconea.questions q ON q.id = a.question_id
+        WHERE a.game_id = $1 ORDER BY q.position, a.answered_at, a.id`, [gameId]);
+    });
     const header = ['game_id', 'player_id', 'nickname', 'source_id', 'position', 'text', 'choice',
       'correct', 'awarded_points', 'response_ms', 'answered_at_utc', 'speed_bonus'];
     return '\uFEFF' + [header.join(','), ...rows.map((row) => header.map((key) => csvCell(row[key])).join(','))]

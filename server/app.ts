@@ -237,6 +237,21 @@ export async function createQuizServer(config: Config) {
   };
   app.use(errors);
 
+  let maintenanceTimer: NodeJS.Timeout | undefined;
+  let maintenance: Promise<void> | undefined;
+  let closing = false;
+  function scheduleMaintenance(delay: number) {
+    if (closing || !config.GAME_HISTORY_RETENTION_DAYS) return;
+    maintenanceTimer = setTimeout(() => {
+      maintenance = game.pruneGameHistory().then((count) => {
+        if (count) console.info('game_history_pruned', { count });
+      }).catch((error) => {
+        console.error('game_history_prune_failed', { code: error.code ?? error.name });
+      }).finally(() => scheduleMaintenance(24 * 60 * 60 * 1000));
+    }, delay);
+    maintenanceTimer.unref();
+  }
+
   return {
     async listen() {
       url = participantUrl(config, config.PORT || 3000);
@@ -254,12 +269,16 @@ export async function createQuizServer(config: Config) {
         url = participantUrl(config, address.port);
         qr = await QRCode.toBuffer(url, { margin: 4, width: 420, errorCorrectionLevel: 'M' });
       }
+      scheduleMaintenance(60_000);
       return { port: address.port, joinUrl: url };
     },
     async close() {
+      closing = true;
+      clearTimeout(maintenanceTimer);
       if (notification) clearTimeout(notification);
       server.closeIdleConnections();
       await new Promise<void>((resolve) => { void io.close(() => resolve()); });
+      await maintenance;
       await db.close();
     },
   };
