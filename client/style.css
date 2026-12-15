@@ -213,6 +213,8 @@ button.option:not(:disabled):hover { --edge: #c3b6ff; --fill: #383369; }
 .host-numbers strong { color: var(--gold); font-size: clamp(1.35rem, 4vw, 2rem); }
 .host-numbers small { font-size: .65em; color: #e6e1f5; }
 .new-game-label input { margin-top: 8px; }
+.speed-bonus-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 700; }
+.speed-bonus-setting input { width: 22px; min-height: 22px; height: 22px; margin: 5px; accent-color: var(--gold); }
 .host-audio, .host-lifelines { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 15px; }
 .host-hint { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .host-hint label { flex: 1 0 180px; }

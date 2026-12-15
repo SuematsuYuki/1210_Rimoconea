@@ -229,6 +229,14 @@ export function Host() {
               <div><span>参加者</span><strong>{game.playerCount}<small> 人</small></strong></div>
               <div><span>回答済み</span><strong>{game.answeredCount}<small> / {game.playerCount} 人</small></strong></div>
             </div>
+            {game.stage === 'INDIVIDUAL' && <label className="speed-bonus-setting">
+              <span>スピードボーナス {game.speedBonusEnabled ? 'ON' : 'OFF'}</span>
+              {game.phase === 'WAITING' && <input type="checkbox" role="switch" aria-label="スピードボーナス"
+                checked={game.speedBonusEnabled} disabled={busy || !synced}
+                onChange={(event) => void run('/api/host/speed-bonus', {
+                  gameId: game.id, revision: game.revision, enabled: event.target.checked,
+                })} />}
+            </label>}
             {action.action === 'new' && game.stage !== 'FINAL' && <label className="new-game-label">新しいゲーム名（任意）
               <input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
             </label>}

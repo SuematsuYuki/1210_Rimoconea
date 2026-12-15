@@ -207,6 +207,14 @@ export async function createQuizServer(config: Config) {
     changed();
     res.json({ ok: true });
   });
+  app.post('/api/host/speed-bonus', requireHost, async (req, res) => {
+    const { gameId, revision, enabled } = z.strictObject({
+      gameId: uuid, revision: z.number().int().min(0), enabled: z.boolean(),
+    }).parse(req.body);
+    await game.setSpeedBonus(gameId, revision, enabled);
+    changed();
+    res.json({ ok: true });
+  });
   app.post('/api/host/lifeline', requireHost, async (req, res) => {
     await game.useLifeline(lifelineInput.parse(req.body));
     changed();

@@ -172,8 +172,8 @@ export class GameService {
     const questions = source ? await readQuestions(tx, source.id) : await loadQuestions(this.config.QUESTION_FILE);
     const final = source ? await finalQuestions(tx, source.id) : null;
     const id = randomUUID();
-    await tx.query('INSERT INTO rimoconea.games (id, name, final_questions) VALUES ($1, $2, $3::jsonb)',
-      [id, name, final && JSON.stringify(final)]);
+    await tx.query('INSERT INTO rimoconea.games (id, name, final_questions, speed_bonus_enabled) VALUES ($1, $2, $3::jsonb, $4)',
+      [id, name, final && JSON.stringify(final), source?.speed_bonus_enabled ?? true]);
     await insertQuestions(tx, id, questions);
     await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [id]);
   }
@@ -183,8 +183,9 @@ export class GameService {
   }) {
     const id = randomUUID();
     await tx.query(`
-      INSERT INTO rimoconea.games (id, name, bgm_enabled, sound_volume, final_questions)
-      SELECT $1, name, bgm_enabled, sound_volume, final_questions FROM rimoconea.games WHERE id = $2`, [id, source.id]);
+      INSERT INTO rimoconea.games (id, name, bgm_enabled, sound_volume, final_questions, speed_bonus_enabled)
+      SELECT $1, name, bgm_enabled, sound_volume, final_questions, $3 FROM rimoconea.games WHERE id = $2`,
+    [id, source.id, !finalist && source.speed_bonus_enabled]);
     await insertQuestions(tx, id, questions);
     await tx.query(`
       INSERT INTO rimoconea.players (id, game_id, nickname, token_hash, joined_at)
@@ -368,6 +369,21 @@ export class GameService {
           finished_at = CASE WHEN $2 = 'FINISHED' THEN clock_timestamp() ELSE finished_at END,
           heartbeat_enabled = heartbeat_enabled AND $2 IN ('QUESTION_OPEN', 'QUESTION_CLOSED')
         WHERE id = $1`, [game.id, transition.to, questionId]);
+    });
+    this.cached = undefined;
+  }
+
+  async setSpeedBonus(gameId: string, revision: number, enabled: boolean) {
+    await this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'UPDATE');
+      if (!game || game.id !== gameId || game.revision !== revision) {
+        throw new HttpError(409, '進行状況が更新されました。画面を確認してください。');
+      }
+      if (game.stage !== 'INDIVIDUAL' || game.phase !== 'WAITING') {
+        throw new HttpError(409, 'スピードボーナスは個人戦の出題前に設定できます。');
+      }
+      await tx.query('UPDATE rimoconea.games SET speed_bonus_enabled = $2, revision = revision + 1 WHERE id = $1',
+        [gameId, enabled]);
     });
     this.cached = undefined;
   }

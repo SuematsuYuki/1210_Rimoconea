@@ -62,3 +62,40 @@ test('個人戦の速度ボーナスは正解だけに付き、30秒境界と順
     assert.equal(state.answer.points, player.total);
   }
 });
+
+test('司会者が出題前に速度ボーナスを切り替えられ、OFFの場合は基本点だけになる', async (t) => {
+  const { app, base } = await openFixture(await fixtureConfig({ LOCAL_DATA_DIR: 'memory://' }));
+  t.after(() => app.close());
+  const cookie = await login(base);
+  const state = () => request(base, '/api/state');
+  let { game } = await state();
+  const toggle = (enabled, status = 200, auth = cookie) => request(base, '/api/host/speed-bonus', {
+    cookie: auth, status, body: { gameId: game.id, revision: game.revision, enabled },
+  });
+  await toggle(false, 401, null);
+  await toggle(false);
+  ({ game } = await state());
+  assert.equal(game.speedBonusEnabled, false);
+  const token = newToken();
+  await request(base, '/api/player/join', { token, body: { gameId: game.id, nickname: 'テスト参加者' } });
+  await act(base, cookie, game, 'start');
+  ({ game } = await state());
+  await toggle(true, 409);
+  await request(base, '/api/player/answer', {
+    token, body: { gameId: game.id, questionId: game.question.id, choice: 'B' },
+  });
+  await act(base, cookie, game, 'close');
+  ({ game } = await state());
+  await act(base, cookie, game, 'reveal');
+  const { player } = await request(base, '/api/state', { token });
+  assert.equal(player.points, 100);
+  assert.equal(player.answer.speedBonus, 0);
+  ({ game } = await state());
+  await request(base, '/api/host/stage', {
+    cookie, body: { gameId: game.id, revision: game.revision, action: 'reset' },
+  });
+  ({ game } = await state());
+  assert.equal(game.speedBonusEnabled, false);
+  await toggle(true);
+  assert.equal((await state()).game.speedBonusEnabled, true);
+});
