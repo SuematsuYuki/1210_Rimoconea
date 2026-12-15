@@ -48,6 +48,14 @@ export interface QuestionEditorData {
   questions: QuestionDraft[];
 }
 
+export interface QuestionHistoryEntry {
+  id: string;
+  kind: 'game' | 'backup';
+  name: string;
+  stage: Stage;
+  at: string;
+}
+
 export interface BgmTrack {
   id: string;
   name: string;

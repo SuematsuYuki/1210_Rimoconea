@@ -12,7 +12,7 @@ import { participantUrl, type Config } from './config.js';
 import { openDatabase } from './db.js';
 import { GameService, HttpError } from './game.js';
 import { readBgmAudio, readBgmInfo, uploadBgm } from './bgm.js';
-import { questionsSchema } from './questions.js';
+import { questionsSchema } from '../shared/questions.js';
 
 const uuid = z.uuid();
 const safeText = (max: number) => z.string().trim().normalize('NFC').min(1).max(max)
@@ -152,6 +152,14 @@ export async function createQuizServer(config: Config) {
   app.get('/api/host/state', requireHost, async (_req, res) => res.json(await game.snapshot(undefined, true)));
   app.get('/api/host/questions', async (req, res) => {
     res.json(await game.editQuestions(questionTarget.parse(req.query.target)));
+  });
+  app.get('/api/host/questions/history', async (req, res) => {
+    res.json(await game.questionHistory(questionTarget.parse(req.query.target)));
+  });
+  app.get('/api/host/questions/history/:id', async (req, res) => {
+    const target = questionTarget.parse(req.query.target);
+    const kind = z.enum(['game', 'backup']).parse(req.query.kind);
+    res.json(await game.questionHistory(target, { kind, id: uuid.parse(req.params.id) }));
   });
   app.post('/api/host/questions', async (req, res) => {
     const result = await game.saveQuestions(questionInput.parse(req.body));

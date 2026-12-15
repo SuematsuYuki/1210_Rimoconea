@@ -143,6 +143,14 @@ CREATE TABLE IF NOT EXISTS rimoconea.current_game (
   game_id uuid REFERENCES rimoconea.games(id)
 );
 
+CREATE TABLE IF NOT EXISTS rimoconea.question_backups (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  game_id uuid NOT NULL REFERENCES rimoconea.games(id),
+  target text NOT NULL CHECK (target IN ('current', 'final')),
+  questions jsonb NOT NULL CHECK (jsonb_typeof(questions) = 'array'),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
 CREATE TABLE IF NOT EXISTS rimoconea.bgm_track (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   id uuid NOT NULL,
@@ -153,6 +161,7 @@ INSERT INTO rimoconea.current_game (singleton) VALUES (true) ON CONFLICT DO NOTH
 
 ALTER TABLE rimoconea.games ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.questions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.question_backups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.players ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.answers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.lifelines ENABLE ROW LEVEL SECURITY;

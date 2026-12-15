@@ -5,6 +5,7 @@
 ```mermaid
 erDiagram
     GAMES ||--o{ QUESTIONS : contains
+    GAMES ||--o{ QUESTION_BACKUPS : keeps
     GAMES ||--o{ PLAYERS : registers
     GAMES ||--o{ ANSWERS : records
     GAMES o|--o| CURRENT_GAME : points_to
@@ -53,6 +54,13 @@ erDiagram
         timestamptz opened_at
         timestamptz revealed_at
     }
+    QUESTION_BACKUPS {
+        uuid id PK
+        uuid game_id FK
+        text target
+        jsonb questions
+        timestamptz created_at
+    }
     ANSWERS {
         uuid id PK
         uuid game_id FK
@@ -98,11 +106,39 @@ erDiagram
 | 競合 | `current_game` の単一行を更新ロックし、参加・回答・締切・発表・ゲーム切替を同じ境界で処理する。読み取りは共有ロック下で一貫した状態を得る。 |
 | 回答時刻 | DBの時刻で、`response_ms` は受付開始から回答受信までの経過ミリ秒。速度ボーナスの対象の問題で会場投票により受付を中断した場合は、投票締切を計測の起点とする。CSVの日時はUTC。 |
 | 採点 | `correct`、`awarded_points` と `speed_bonus` は発表と同じトランザクションで保存する。個人戦では基本点の20%を上限とし、30秒までの残り時間の割合を掛けて小数点以下を切り上げる。順位は保存済みポイントの合計から求める。導入前に採点された回答の速度ボーナスはNULLのまま。 |
-| 復元と履歴 | 起動時は既存ゲームを再利用。新規作成時はポインターのみを付け替え、終了済みゲームとCSV用の回答を保持する。 |
+| 復元と履歴 | 起動時は既存ゲームを再利用。新規作成時は直前の個人戦の問題とファイナル用の問題を複製し、終了済みゲームとCSV用の回答を保持する。 |
 | 会場音響 | ゲーム単位でBGMのオン・オフ、音量、心音の状態を保存。心音の停止は発表時のトランザクションで行う。 |
 | ライフライン | ゲームID・種別の一意制約で各種1回。会場投票は `audience_votes` に保存し、通常回答と同じロックの下で確定する。 |
 | ステージ | ファイナルは個人戦を参照する別ゲーム。参加者トークンを引き継ぎ、登壇者のIDにだけ採点対象の回答を許可する。やり直しは旧ゲームを履歴に残し、新しいゲームに参加者と問題を複製する。 |
-| ブラウザ編集 | 出題前の問題の差し替えと編集版番号を同じトランザクションで保存。ファイナル用の問題案は個人戦のゲームに保存する。 |
+| ブラウザ編集 | 出題前の差し替え、上書き前の版、編集版番号を同じトランザクションで保存する。ファイナル用の問題案は個人戦のゲームに保存する。過去ゲームと上書き前の版の取得は司会者認証を必須とする。 |
 | BGM | 司会者がアップロードしたBGMを `bgm_track` の1レコードに保存し、各ゲームで共通に使う。 |
 
 サーバーには64桁のランダムな参加トークンのSHA-256のみ保存する。トークンが同じ場合は登録を再利用し、ニックネームの重複を許可する。
+
+## 旧バージョンで保存した問題を探す
+
+司会者画面に問題の履歴がまだない場合は、接続先のSupabaseのSQL Editorで以下の読み取り用SQLを実行する。過去ゲームの問題数とタイトルを確認できる。
+
+```sql
+SELECT g.id, g.name, g.stage, g.created_at, count(q.id) AS question_count,
+       jsonb_array_length(g.final_questions) AS final_draft_count
+FROM rimoconea.games g
+LEFT JOIN rimoconea.questions q ON q.game_id = g.id
+GROUP BY g.id
+ORDER BY g.created_at DESC;
+```
+
+見つかった `id` を以下の `取得したゲームID` に入れる。`questions` は問題編集で取り込める形式で、`final_questions` には個人戦で事前に編集したファイナル用の問題が入る。結果には正解が含まれるので、復元するJSON列の値を司会者用に保存する。
+
+```sql
+SELECT (
+    SELECT jsonb_agg(jsonb_build_object(
+      'id', q.source_id, 'order', q.position, 'text', q.text,
+      'options', q.options, 'correct', q.correct_choice,
+      'points', q.points, 'explanation', q.explanation
+    ) ORDER BY q.position)
+    FROM rimoconea.questions q WHERE q.game_id = g.id
+  ) AS questions, g.final_questions
+FROM rimoconea.games g
+WHERE g.id = '取得したゲームID';
+```

@@ -1,13 +1,26 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import Markdown from 'react-markdown';
+import remarkBreaks from 'remark-breaks';
 import { choices, maxSpeedBonus, phaseLabels, type Choice, type PublicGame, type RankingEntry } from '../shared/game.js';
 import { api } from './live.js';
 
 export const number = new Intl.NumberFormat('ja-JP');
 
 export function QuizText({ text }: { text: string }) {
-  return <>{text.split(/(?<!\*)\*\*([^*\r\n]+)\*\*(?!\*)/g).map((part, index) =>
-    index % 2 === 1 ? <strong className="quiz-emphasis" key={index}>{part}</strong> : part,
-  )}</>;
+  return <Markdown allowedElements={['strong', 'em', 'code', 'br']} remarkPlugins={[remarkBreaks]}
+    skipHtml unwrapDisallowed>{text}</Markdown>;
+}
+
+export function QuizMarkdown({ text, className = '' }: { text: string; className?: string }) {
+  return <div className={'quiz-markdown ' + className}><Markdown remarkPlugins={[remarkBreaks]}
+    allowedElements={['p', 'strong', 'em', 'code', 'pre', 'br', 'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr']}
+    skipHtml unwrapDisallowed>{text}</Markdown></div>;
+}
+
+export function QuestionText({ text }: { text: string }) {
+  return /\r|\n|^(?: {0,3}(?:#{1,6}\s|>|[-+*]\s|\d+[.)]\s|`{3}|~{3}|[-*_]{3,}\s*$)| {4})/.test(text)
+    ? <QuizMarkdown text={text} className="question-copy" />
+    : <h1 className="question-copy"><QuizText text={text} /></h1>;
 }
 
 export function Brand({ name = 'クイズ＄リモコネア' }: { name?: string }) {
@@ -89,7 +102,7 @@ export function QuestionHeading({ game }: { game: PublicGame }) {
         {bonus > 0 && <small>速度ボーナス 最大 +{number.format(bonus)} pt</small>}
       </span>
     </div>
-    <h1><QuizText text={question.text} /></h1>
+    <QuestionText text={question.text} />
   </div>;
 }
 
@@ -161,6 +174,6 @@ export function Reveal({ game }: { game: PublicGame }) {
   if (!game.reveal) return null;
   return <section className="reveal" role="status" key={game.question?.id}>
     <div className="reveal-title">正解は <strong>{game.reveal.correct}</strong> <span><QuizText text={game.question?.options[game.reveal.correct] ?? ''} /></span></div>
-    <p><QuizText text={game.reveal.explanation} /></p>
+    <QuizMarkdown text={game.reveal.explanation} />
   </section>;
 }

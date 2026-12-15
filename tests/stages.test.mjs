@@ -181,3 +181,54 @@ test('ブラウザBGMのアップロードは司会者専用で、再起動後�
   await request(fixture.base, '/api/host/bgm/remove', { cookie, body: {} });
   assert.equal(await request(fixture.base, '/api/host/bgm', { cookie }), null);
 });
+
+test('問題の上書き前と過去ゲームの問題を再起動後も復元でき、新規ゲームに保存済み問題を引き継ぐ', async (t) => {
+  const config = await fixtureConfig();
+  let fixture = await openFixture(config);
+  t.after(async () => {
+    await fixture.app.close();
+    await cleanupFixture(config);
+  });
+  const cookie = await login(fixture.base);
+  const get = (path, opts = {}) => request(fixture.base, path, { cookie, ...opts });
+  const editor = (target) => get('/api/host/questions?target=' + target);
+  const history = (target) => get('/api/host/questions/history?target=' + target);
+  const restore = (target, entry) => get(`/api/host/questions/history/${entry.id}?target=${target}&kind=${entry.kind}`);
+  const save = (draft, target, questions) => get('/api/host/questions', {
+    body: { gameId: draft.gameId, version: draft.version, target, questions },
+  });
+  const original = await editor('current');
+  const firstEdit = [{ ...original.questions[0], text: '### **保存した問題**\n- 1行目\n- 2行目' }];
+  await save(original, 'current', firstEdit);
+  const secondEdit = [{ ...firstEdit[0], text: '上書きした問題' }];
+  await save(await editor('current'), 'current', secondEdit);
+  const final = await editor('final');
+  const finalEdit = [{ ...final.questions[0], text: '保存したファイナル' }];
+  await save(final, 'final', finalEdit);
+  await request(fixture.base, '/api/host/questions/history?target=current', { status: 401 });
+
+  for (const action of ['start', 'close', 'reveal', 'finish', 'new']) {
+    const { game } = await get('/api/state');
+    await act(fixture.base, cookie, game, action);
+  }
+  assert.notEqual((await editor('current')).gameId, original.gameId);
+  assert.deepEqual((await editor('current')).questions, secondEdit);
+  assert.deepEqual((await editor('final')).questions, finalEdit);
+
+  await fixture.app.close();
+  fixture = await openFixture(config);
+  const entries = await history('current');
+  const previousGame = entries.find((entry) => entry.kind === 'game' && entry.id === original.gameId);
+  assert.deepEqual((await restore('current', previousGame)).questions, secondEdit);
+  const backups = entries.filter((entry) => entry.kind === 'backup');
+  assert.equal(backups.length, 2);
+  await request(fixture.base, `/api/host/questions/history/${backups[0].id}?target=current&kind=backup`, { status: 401 });
+  await get(`/api/host/questions/history/${backups[0].id}?target=final&kind=backup`, { status: 404 });
+  const recovered = (await restore('current', backups[0])).questions;
+  assert.deepEqual(recovered, firstEdit);
+  assert.deepEqual((await editor('current')).questions, secondEdit);
+  await save(await editor('current'), 'current', recovered);
+  assert.deepEqual((await editor('current')).questions, firstEdit);
+  const previousFinal = (await history('final')).find((entry) => entry.kind === 'game' && entry.id === original.gameId);
+  assert.deepEqual((await restore('final', previousFinal)).questions, finalEdit);
+});

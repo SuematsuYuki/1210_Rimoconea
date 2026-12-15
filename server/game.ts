@@ -1,6 +1,6 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { canJoinGame, canPlayHeartbeat, choices, maxSpeedBonus, speedBonusWindowMs } from '../shared/game.js';
-import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, QuestionDraft, QuestionTarget, RankingEntry, Snapshot, SoundSettings, Stage } from '../shared/game.js';
+import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, QuestionDraft, QuestionHistoryEntry, QuestionTarget, RankingEntry, Snapshot, SoundSettings, Stage } from '../shared/game.js';
 import type { Config } from './config.js';
 import type { Database, Queryable } from './db.js';
 import { insertQuestions, loadQuestions, readQuestions } from './questions.js';
@@ -140,10 +140,12 @@ export class GameService {
     });
   }
 
-  private async create(tx: Queryable, name: string) {
-    const questions = await loadQuestions(this.config.QUESTION_FILE);
+  private async create(tx: Queryable, name: string, source?: GameRow) {
+    const questions = source ? await readQuestions(tx, source.id) : await loadQuestions(this.config.QUESTION_FILE);
+    const final = source ? await finalQuestions(tx, source.id) : null;
     const id = randomUUID();
-    await tx.query('INSERT INTO rimoconea.games (id, name) VALUES ($1, $2)', [id, name]);
+    await tx.query('INSERT INTO rimoconea.games (id, name, final_questions) VALUES ($1, $2, $3::jsonb)',
+      [id, name, final && JSON.stringify(final)]);
     await insertQuestions(tx, id, questions);
     await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [id]);
   }
@@ -181,18 +183,54 @@ export class GameService {
     });
   }
 
+  async questionHistory(target: QuestionTarget, source?: Pick<QuestionHistoryEntry, 'kind' | 'id'>) {
+    return this.db.transaction(async (tx) => {
+      const game = await lockCurrent(tx, 'SHARE');
+      if (!game || (target === 'final' && game.stage !== 'INDIVIDUAL')) throw new HttpError(409, '対象のゲームを開いてください。');
+      const stage = target === 'final' ? 'FINAL' : game.stage;
+      // For a final editor, both a live final stage and a saved final template are useful recovery sources.
+      const { rows: entries } = await tx.query<QuestionHistoryEntry>(`
+        SELECT g.id, 'game' AS kind, g.name, g.stage, g.created_at AS at
+        FROM rimoconea.games g WHERE g.id <> $1 AND
+          (g.stage = $2 OR ($2 = 'FINAL' AND g.final_questions IS NOT NULL))
+          AND ($3::text IS NULL OR ($3 = 'game' AND g.id = $4))
+        UNION ALL
+        SELECT b.id, 'backup', g.name, CASE WHEN b.target = 'final' THEN 'FINAL' ELSE g.stage END, b.created_at
+        FROM rimoconea.question_backups b JOIN rimoconea.games g ON g.id = b.game_id
+        WHERE (CASE WHEN b.target = 'final' THEN 'FINAL' ELSE g.stage END) = $2
+          AND ($3::text IS NULL OR ($3 = 'backup' AND b.id = $4))
+        ORDER BY at DESC, id`, [game.id, stage, source?.kind ?? null, source?.id ?? null]);
+      if (!source) return entries;
+      const entry = entries[0];
+      if (!entry) throw new HttpError(404, '指定した問題履歴が見つかりません。');
+      if (entry.kind === 'backup') {
+        const { rows: [backup] } = await tx.query<{ questions: QuestionDraft[] }>(
+          'SELECT questions FROM rimoconea.question_backups WHERE id = $1', [entry.id]);
+        return { questions: backup.questions };
+      }
+      const questions = stage === 'FINAL' && entry.stage === 'INDIVIDUAL'
+        ? await finalQuestions(tx, entry.id) : await readQuestions(tx, entry.id);
+      return { questions };
+    });
+  }
+
   async saveQuestions(input: { gameId: string; version: number; target: QuestionTarget; questions: QuestionDraft[] }) {
     await this.db.transaction(async (tx) => {
       const game = await lockCurrent(tx, 'UPDATE');
       if (!game || game.id !== input.gameId || game.question_revision !== input.version) {
         throw new HttpError(409, '問題が更新されました。編集画面を読み直してください。');
       }
+      if (input.target === 'final' && game.stage !== 'INDIVIDUAL') {
+        throw new HttpError(409, '個人戦からファイナル用の問題を編集してください。');
+      }
+      if (input.target === 'current' && game.phase !== 'WAITING') throw new HttpError(409, '出題前に問題を編集してください。');
+      const previous = input.target === 'final' ? await finalQuestions(tx, game.id) : await readQuestions(tx, game.id);
+      await tx.query('INSERT INTO rimoconea.question_backups (game_id, target, questions) VALUES ($1, $2, $3::jsonb)',
+        [game.id, input.target, JSON.stringify(previous)]);
       if (input.target === 'final') {
-        if (game.stage !== 'INDIVIDUAL') throw new HttpError(409, '個人戦からファイナル用の問題を編集してください。');
         await tx.query('UPDATE rimoconea.games SET final_questions = $2::jsonb WHERE id = $1',
           [game.id, JSON.stringify(input.questions)]);
       } else {
-        if (game.phase !== 'WAITING') throw new HttpError(409, '出題前に問題を編集してください。');
         await tx.query('DELETE FROM rimoconea.questions WHERE game_id = $1', [game.id]);
         await insertQuestions(tx, game.id, input.questions);
       }
@@ -256,7 +294,7 @@ export class GameService {
       }
       if (input.action === 'new') {
         if (game.stage === 'FINAL') throw new HttpError(409, '個人戦に戻ってから新しいゲームを作成してください。');
-        await this.create(tx, input.name ?? this.config.GAME_NAME);
+        await this.create(tx, input.name ?? this.config.GAME_NAME, game);
         return;
       }
       let questionId = game.current_question_id;

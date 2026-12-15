@@ -92,12 +92,32 @@ try {
   await host.getByRole('button', { name: '個人戦に戻る' }).click();
   await qr.waitFor();
   await host.getByText('現在のステージの問題を編集', { exact: true }).click();
-  await host.getByLabel('問題文', { exact: true }).fill('編集テスト：**1円玉**の主な材料は何でしょう？');
+  await host.getByLabel('問題文', { exact: true }).fill('# 編集テスト：**1円玉**の主な材料は何でしょう？\n\n- 日本の硬貨\n- *素材*に注目');
   await host.getByLabel('選択肢 B', { exact: true }).fill('**アルミニウム**');
+  await host.getByLabel('解説', { exact: true }).fill('**軽い金属**です。\n\n- 硬貨の素材です。');
+  await host.locator('.question-preview h1 strong').getByText('1円玉', { exact: true }).waitFor();
+  await host.locator('.question-preview li em').getByText('素材', { exact: true }).waitFor();
   await host.getByLabel('問題を選択').selectOption('2');
   for (let i = 0; i < 8; i++) await host.getByRole('button', { name: '下書きから削除' }).click();
   await host.getByRole('button', { name: '問題を保存' }).click();
   await host.getByText('問題を保存しました。', { exact: true }).waitFor();
+  const download = host.waitForEvent('download');
+  await host.getByRole('button', { name: 'JSONを書き出す' }).click();
+  const exported = await download;
+  assert.equal(exported.suggestedFilename(), 'rimoconea-current-questions.json');
+  const json = [];
+  for await (const chunk of await exported.createReadStream()) json.push(chunk);
+  assert.match(JSON.parse(Buffer.concat(json).toString())[0].text, /\*\*1円玉\*\*/);
+  await host.getByRole('button', { name: '問題の履歴を探す' }).click();
+  await host.getByLabel('復元する問題セット').locator('option').nth(1).waitFor({ state: 'attached' });
+  await host.getByLabel('復元する問題セット').selectOption({ index: 1 });
+  await host.getByRole('button', { name: '履歴を下書きに読み込む' }).click();
+  await host.getByText('下書きに読み込みました。「問題を保存」で反映できます。', { exact: true }).waitFor();
+  host.once('dialog', (dialog) => dialog.accept());
+  await host.getByLabel('JSONを下書きに読み込む').setInputFiles({
+    name: exported.suggestedFilename(), mimeType: 'application/json', buffer: Buffer.concat(json),
+  });
+  await host.locator('.question-preview h1 strong').getByText('1円玉', { exact: true }).waitFor();
   await host.getByText('現在のステージの問題を編集', { exact: true }).click();
   await host.getByRole('button', { name: 'この端末で会場音声を出す' }).click();
   await host.getByText('BGMを再生中', { exact: true }).waitFor();
@@ -126,6 +146,7 @@ try {
   await screen.getByRole('heading', { name: '編集テスト：1円玉の主な材料は何でしょう？' }).waitFor();
   await screen.locator('h1 strong').getByText('1円玉', { exact: true }).waitFor();
   await screen.locator('.option strong').getByText('アルミニウム', { exact: true }).waitFor();
+  await alice.locator('.question-copy li em').getByText('素材', { exact: true }).waitFor();
   await host.getByLabel('ヒントの文章').fill('持つと軽く感じる金属です。');
   await host.getByRole('button', { name: 'ヒント公開', exact: true }).click();
   await screen.getByText('持つと軽く感じる金属です。', { exact: true }).waitFor();
