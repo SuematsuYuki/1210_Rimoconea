@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { canPlayHeartbeat, choices, lifelineNames, type Action, type Choice, type LifelineKind, type PublicGame,
   type RankingEntry, type SoundSettings } from '../shared/game.js';
-import { Distribution, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
+import { Distribution, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, QuizText, Ranking, Reveal, number } from './components.js';
 import { api, useLive } from './live.js';
 import { VenueAudioOutput } from './venue-audio.js';
 import { QuestionEditor } from './question-editor.js';
@@ -139,7 +139,7 @@ function FinalHostAnswer({ game, disabled, save }: {
       <div className="host-audio-buttons">
         {choices.filter((item) => !eliminated.includes(item)).map((item) => <button key={item} type="button"
           className={'button secondary' + (choice === item ? ' sound-active' : '')}
-          disabled={disabled} aria-pressed={choice === item} onClick={() => setChoice(item)}>{item} {game.question!.options[item]}</button>)}
+          disabled={disabled} aria-pressed={choice === item} onClick={() => setChoice(item)}>{item} <QuizText text={game.question!.options[item]} /></button>)}
       </div>
       <button type="button" className="button gold-button"
         disabled={disabled || !choice || eliminated.includes(choice)} onClick={() => { if (choice) save(choice); }}>

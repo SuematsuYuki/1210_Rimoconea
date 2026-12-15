@@ -87,6 +87,7 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
     <summary>{target === 'final' ? 'ファイナル用の問題を編集' : '現在のステージの問題を編集'}</summary>
     {!editable && <p className="muted">出題前に編集できます。</p>}
     {data && question ? <div className="editor-fields">
+      <p className="muted">問題文・選択肢・解説で <code>**太字にしたい部分**</code> と入力すると、表示時に太字になります。</p>
       <div><label htmlFor={id + '-select'}>問題を選択</label>
         <select id={id + '-select'} value={selected} onChange={(event) => setSelected(Number(event.target.value))}>
           {data.questions.map((item, i) => <option key={item.id} value={i}>{i + 1}. {item.text || '新しい問題'}</option>)}

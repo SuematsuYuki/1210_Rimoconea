@@ -39,8 +39,8 @@ export function Player() {
       ) : !player && !canJoinGame(game.phase) ? (
         <section className="panel final-player">
           <Phase game={game} />
-          <h1>最終ランキング</h1>
-          <Ranking entries={game.rankings ?? []} />
+          <h1>最終ランキング TOP 10</h1>
+          <Ranking entries={(game.rankings ?? []).slice(0, 10)} />
         </section>
       ) : !player ? (
         <section className="lobby-card panel">
@@ -75,10 +75,15 @@ export function Player() {
         ) : game.phase === 'FINISHED' ? (
           <section className="panel final-player">
             <Phase game={game} /><h1>最終順位 <em>{player.rank}</em><small> 位</small></h1>
-            <Ranking entries={game.rankings ?? []} me={player.id} />
+            <h2>最終ランキング TOP 10</h2>
+            <Ranking entries={(game.rankings ?? []).slice(0, 10)} me={player.id} />
           </section>
         ) : game.question && <AnswerQuestion key={game.question.id} game={game} player={player}
           token={token} synced={synced} refresh={refresh} />}
+        {game.phase !== 'FINISHED' && !!game.rankings?.length && <section className="panel">
+          <h2>現在のランキング TOP 10</h2>
+          <Ranking entries={game.rankings.slice(0, 10)} me={player.id} />
+        </section>}
       </>}
     </main>
   </>;

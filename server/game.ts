@@ -535,7 +535,7 @@ export class GameService {
           answeredCount: answers.length,
           distribution: game.phase === 'QUESTION_CLOSED' || revealed ? distribution : null,
           reveal: revealed && question ? { correct: question.correct_choice, explanation: question.explanation } : null,
-          rankings: revealed ? players : null,
+          rankings: revealed || (game.stage === 'INDIVIDUAL' && (question?.position ?? 0) > 1) ? players : null,
         },
       };
     });

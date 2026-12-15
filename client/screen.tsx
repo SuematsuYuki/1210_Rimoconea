@@ -51,7 +51,7 @@ export function Screen() {
           <h2>回答済み</h2><div className="screen-count"><strong>{game.answeredCount}</strong><span> / {game.playerCount} 人</span></div>
           <LifelineInfo game={game} showOpen showResults={!game.distribution} />
           {game.distribution && <Distribution data={game.distribution} />}
-          {game.rankings && game.rankings.length > 0 && <div className="screen-leaders">
+          {game.reveal && game.rankings && game.rankings.length > 0 && <div className="screen-leaders">
             <h2>獲得ポイント</h2><Ranking entries={game.rankings.slice(0, 3)} />
           </div>}
         </aside>

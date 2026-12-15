@@ -4,6 +4,12 @@ import { api } from './live.js';
 
 export const number = new Intl.NumberFormat('ja-JP');
 
+export function QuizText({ text }: { text: string }) {
+  return <>{text.split(/(?<!\*)\*\*([^*\r\n]+)\*\*(?!\*)/g).map((part, index) =>
+    index % 2 === 1 ? <strong className="quiz-emphasis" key={index}>{part}</strong> : part,
+  )}</>;
+}
+
 export function Brand({ name = 'クイズ＄リモコネア' }: { name?: string }) {
   return <a className="brand" href="/" aria-label={name + ' 参加者画面'}>
     <span className="brand-mark" aria-hidden="true"><span>＄</span></span><span>{name}</span>
@@ -83,7 +89,7 @@ export function QuestionHeading({ game }: { game: PublicGame }) {
         {bonus > 0 && <small>速度ボーナス 最大 +{number.format(bonus)} pt</small>}
       </span>
     </div>
-    <h1>{question.text}</h1>
+    <h1><QuizText text={question.text} /></h1>
   </div>;
 }
 
@@ -99,7 +105,7 @@ export function OptionsPanel({ game, selected, answer, enabled = false, onSelect
       }
       const status = game.reveal?.correct === choice ? 'correct' :
         game.reveal && answer === choice ? 'wrong' : selected === choice ? 'selected' : '';
-      const content = <><span className="choice-id">{choice}</span><span>{question.options[choice]}</span>
+      const content = <><span className="choice-id">{choice}</span><span><QuizText text={question.options[choice]} /></span>
         {status === 'correct' && <span className="choice-status">正解</span>}
         {status === 'wrong' && <span className="choice-status">不正解</span>}</>;
       const className = 'option ' + status;
@@ -154,7 +160,7 @@ export function Ranking({ entries, me }: { entries: RankingEntry[]; me?: string 
 export function Reveal({ game }: { game: PublicGame }) {
   if (!game.reveal) return null;
   return <section className="reveal" role="status" key={game.question?.id}>
-    <div className="reveal-title">正解は <strong>{game.reveal.correct}</strong> <span>{game.question?.options[game.reveal.correct]}</span></div>
-    <p>{game.reveal.explanation}</p>
+    <div className="reveal-title">正解は <strong>{game.reveal.correct}</strong> <span><QuizText text={game.question?.options[game.reveal.correct] ?? ''} /></span></div>
+    <p><QuizText text={game.reveal.explanation} /></p>
   </section>;
 }

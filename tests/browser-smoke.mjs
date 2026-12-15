@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, devices, webkit } from '../.local/browser-tools/node_modules/playwright/index.mjs';
-import { cleanupFixture, fixtureConfig, openFixture, password } from './harness.mjs';
+import { cleanupFixture, fixtureConfig, newToken, openFixture, password, request } from './harness.mjs';
 
 const config = await fixtureConfig({ LOCAL_DATA_DIR: 'memory://' });
 const { app, base } = await openFixture(config);
@@ -92,7 +92,8 @@ try {
   await host.getByRole('button', { name: '個人戦に戻る' }).click();
   await qr.waitFor();
   await host.getByText('現在のステージの問題を編集', { exact: true }).click();
-  await host.getByLabel('問題文', { exact: true }).fill('編集テスト：1円玉の主な材料は何でしょう？');
+  await host.getByLabel('問題文', { exact: true }).fill('編集テスト：**1円玉**の主な材料は何でしょう？');
+  await host.getByLabel('選択肢 B', { exact: true }).fill('**アルミニウム**');
   await host.getByLabel('問題を選択').selectOption('2');
   for (let i = 0; i < 8; i++) await host.getByRole('button', { name: '下書きから削除' }).click();
   await host.getByRole('button', { name: '問題を保存' }).click();
@@ -123,6 +124,8 @@ try {
   assert.equal(await screen.getByRole('button').count(), 0);
   await host.getByRole('button', { name: 'ゲームを開始して第1問を出題' }).click();
   await screen.getByRole('heading', { name: '編集テスト：1円玉の主な材料は何でしょう？' }).waitFor();
+  await screen.locator('h1 strong').getByText('1円玉', { exact: true }).waitFor();
+  await screen.locator('.option strong').getByText('アルミニウム', { exact: true }).waitFor();
   await host.getByLabel('ヒントの文章').fill('持つと軽く感じる金属です。');
   await host.getByRole('button', { name: 'ヒント公開', exact: true }).click();
   await screen.getByText('持つと軽く感じる金属です。', { exact: true }).waitFor();
@@ -137,6 +140,10 @@ try {
   await bob.locator('.phase-question_open').waitFor();
   await bob.getByLabel('ニックネーム').fill('Chromium テスト');
   await bob.getByRole('button', { name: 'ゲームに参加する' }).click();
+  const { game } = await request(base, '/api/state');
+  for (let i = 1; i <= 9; i++) {
+    await request(base, '/api/player/join', { token: newToken(), body: { gameId: game.id, nickname: '追加参加者' + i } });
+  }
   await alice.getByRole('button', { name: 'B アルミニウム' }).click();
   await bob.getByRole('button', { name: 'A 銅' }).click();
   await checkWidth(alice);
@@ -163,6 +170,9 @@ try {
   await host.waitForFunction(() => window.venueSignalLevels()[1] < 0.0001);
   await screen.getByText('正解は', { exact: false }).waitFor();
   await alice.locator('.answer-result.correct').getByText('正解', { exact: true }).waitFor();
+  await alice.getByRole('heading', { name: '現在のランキング TOP 10' }).waitFor();
+  assert.equal(await alice.locator('.ranking li').count(), 10);
+  assert.equal(await alice.locator('.ranking li.my-rank .rank-name').textContent(), 'WebKit テスト');
   await bob.locator('.answer-result.wrong').getByText('不正解', { exact: true }).waitFor();
   const speedPoints = alice.locator('.speed-points');
   await speedPoints.waitFor();
@@ -175,6 +185,7 @@ try {
   await screen.screenshot({ path: screenshotDir + '/screen-reveal.png', animations: 'disabled' });
   await host.screenshot({ path: screenshotDir + '/host-progress.png', fullPage: true, animations: 'disabled' });
   await host.getByRole('button', { name: '次の問題を出題' }).click();
+  await alice.getByRole('heading', { name: '現在のランキング TOP 10' }).waitFor();
   await host.getByRole('button', { name: '2択に絞る', exact: true }).click();
   await screen.locator('.option.eliminated').nth(1).waitFor();
   assert.equal(await screen.locator('.option.eliminated').count(), 2);
