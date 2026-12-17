@@ -1,10 +1,35 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { choices, type Choice, type QuestionDraft, type QuestionEditorData, type QuestionHistoryEntry, type QuestionTarget } from '../shared/game.js';
-import { Notice, QuestionText, QuizMarkdown, QuizText, questionDecorations } from './components.js';
+import { choices, maxQuestionImageBytes, type Choice, type QuestionDraft, type QuestionEditorData, type QuestionHistoryEntry, type QuestionImage, type QuestionImageSlot, type QuestionTarget } from '../shared/game.js';
+import { ChoiceContent, Notice, QuestionText, QuizImage, QuizMarkdown, questionDecorations } from './components.js';
 import { api } from './live.js';
 
 const historyDate = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 'short' });
 const inOrder = (questions: QuestionDraft[]) => questions.map((item, index) => ({ ...item, order: index + 1 }));
+
+function ImageField({ label, image, disabled, upload, change }: {
+  label: string; image?: QuestionImage; disabled: boolean;
+  upload: (file: File) => void; change: (image?: QuestionImage) => void;
+}) {
+  return <div className="image-field">
+    <label>{label}の画像
+      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={disabled}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) upload(file);
+        }} />
+    </label>
+    {image && <>
+      <label>{label}の画像の説明
+        <input type="text" maxLength={160} value={image.alt ?? ''} disabled={disabled}
+          onChange={(event) => change({ ...image, alt: event.target.value })} />
+      </label>
+      <button type="button" className="button secondary" disabled={disabled} onClick={() => change()}>
+        {label}の画像を外す
+      </button>
+    </>}
+  </div>;
+}
 
 export function QuestionEditor({ gameId, target, editable, refresh }: {
   gameId: string; target: QuestionTarget; editable: boolean; refresh: () => void;
@@ -22,6 +47,7 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
   const [history, setHistory] = useState<QuestionHistoryEntry[] | null>(null);
   const [sourceId, setSourceId] = useState('');
   const [loadingBackup, setLoadingBackup] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   useEffect(() => {
     if (!opened) return;
@@ -37,7 +63,8 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
   }, [opened, target, gameId, version]);
 
   const question = data?.questions[selected];
-  const disabled = saving || loadingBackup || !editable;
+  const busy = saving || loadingBackup || uploadingImage;
+  const disabled = busy || !editable;
   const historyUrl = '/api/host/questions/history';
 
   function replace(questions: QuestionDraft[]) {
@@ -50,6 +77,31 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
 
   function update(patch: Partial<QuestionDraft>) {
     if (data) replace(data.questions.map((item, index) => index === selected ? { ...item, ...patch } : item));
+  }
+
+  function updateImage(slot: QuestionImageSlot, image?: QuestionImage) {
+    const images = { ...question?.images };
+    if (image) images[slot] = image;
+    else delete images[slot];
+    update({ images: Object.keys(images).length ? images : undefined });
+  }
+
+  async function uploadImage(slot: QuestionImageSlot, file: File) {
+    if (disabled) return;
+    if (file.size > maxQuestionImageBytes) {
+      setError('画像は1枚あたり5 MB以下にしてください。');
+      return;
+    }
+    setUploadingImage(true);
+    setError('');
+    try {
+      const image = await api<QuestionImage>('/api/host/questions/images', { body: file });
+      updateImage(slot, { ...image, alt: question?.images?.[slot]?.alt });
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
   function decorate(style: typeof questionDecorations[number]['id']) {
@@ -158,8 +210,9 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
   async function save() {
     if (!data || disabled) return;
     const incomplete = data.questions.findIndex((item) =>
-      !item.text.trim() || !item.explanation.trim() || !Number.isInteger(item.points) ||
-      item.points < 1 || item.points > 1_000_000 || choices.some((choice) => !item.options[choice].trim()));
+      (!item.text.trim() && !item.images?.prompt) || !item.explanation.trim() || !Number.isInteger(item.points) ||
+      item.points < 1 || item.points > 1_000_000 ||
+      choices.some((choice) => !item.options[choice].trim() && !item.images?.[choice]));
     if (incomplete >= 0) {
       setSelected(incomplete);
       setError(`第${incomplete + 1}問の問題文・選択肢・配点・解説を確認してください。`);
@@ -192,8 +245,10 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
     {data && question ? <div className="editor-fields">
       <p className="muted">問題文と解説はMarkdownで入力できます。<code>**太字**</code>、<code>## 見出し</code>、<code>- 箇条書き</code> を表示プレビューで確認できます。選択肢にも <code>**太字**</code> などの文字装飾を使えます。</p>
       <div><label htmlFor={id + '-select'}>問題を選択</label>
-        <select id={id + '-select'} value={selected} onChange={(event) => setSelected(Number(event.target.value))}>
-          {data.questions.map((item, i) => <option key={item.id} value={i}>{i + 1}. {item.text || '新しい問題'}</option>)}
+        <select id={id + '-select'} value={selected} disabled={busy} onChange={(event) => setSelected(Number(event.target.value))}>
+          {data.questions.map((item, i) => <option key={item.id} value={i}>
+            {i + 1}. {item.text || (item.images?.prompt ? item.images.prompt.alt || '画像の問題' : '新しい問題')}
+          </option>)}
         </select>
       </div>
       <div className="host-audio-buttons">
@@ -222,12 +277,19 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
           </button>)}
         </div>
         <p className="muted">問題文で文字を選択して、装飾ボタンを押してください。</p>
+        <ImageField label="問題文" image={question.images?.prompt} disabled={disabled}
+          upload={(file) => void uploadImage('prompt', file)} change={(image) => updateImage('prompt', image)} />
+        <p className="muted">画像は1枚5 MBまで。JPEG・PNG・WebP・GIFを選べます。</p>
       </div>
       <div className="editor-options">
-        {choices.map((choice) => <label key={choice}>選択肢 {choice}
-          <input disabled={disabled} maxLength={150} value={question.options[choice]}
-            onChange={(event) => update({ options: { ...question.options, [choice]: event.target.value } })} />
-        </label>)}
+        {choices.map((choice) => <div key={choice}>
+          <label>選択肢 {choice}
+            <input disabled={disabled} maxLength={150} value={question.options[choice]}
+              onChange={(event) => update({ options: { ...question.options, [choice]: event.target.value } })} />
+          </label>
+          <ImageField label={`選択肢 ${choice}`} image={question.images?.[choice]} disabled={disabled}
+            upload={(file) => void uploadImage(choice, file)} change={(image) => updateImage(choice, image)} />
+        </div>)}
         <label>正解
           <select disabled={disabled} value={question.correct} onChange={(event) => update({ correct: event.target.value as Choice })}>
             {choices.map((choice) => <option key={choice}>{choice}</option>)}
@@ -244,22 +306,23 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
       </div>
       <details className="question-preview" open>
         <summary>表示プレビュー</summary>
-        <QuestionText text={question.text || '問題文を入力してください。'} />
+        {(question.text || !question.images?.prompt) && <QuestionText text={question.text || '問題文を入力してください。'} />}
+        <QuizImage image={question.images?.prompt} label="問題文の画像" preview />
         <ul>{choices.map((choice) => <li key={choice}><span className="gold">{choice} </span>
-          <QuizText text={question.options[choice]} /></li>)}</ul>
+          <ChoiceContent text={question.options[choice]} image={question.images?.[choice]} choice={choice} preview /></li>)}</ul>
         {question.explanation && <QuizMarkdown text={question.explanation} />}
       </details>
       <div className="host-audio-buttons">
         <button className="button gold-button" disabled={disabled || !dirty} onClick={() => void save()}>問題を保存</button>
-        <button className="button secondary" disabled={saving || loadingBackup} onClick={() => {
+        <button className="button secondary" disabled={busy} onClick={() => {
           if (!dirty || window.confirm('未保存の編集を破棄して読み直しますか？')) setVersion((value) => value + 1);
         }}>保存済みの問題を読み直す</button>
       </div>
       <div className="question-backups">
-        <p className="muted">保存した問題はDBに残ります。正解入りのJSONは司会者用の控えとして保管してください。</p>
+        <p className="muted">正解入りのJSONは司会者用の控えとして保管してください。添付画像を復元するには、画像を保存したデータベースが必要です。</p>
         <div className="host-audio-buttons">
-          <button type="button" className="button secondary" disabled={saving || loadingBackup} onClick={exportQuestions}>JSONを書き出す</button>
-          <button type="button" className="button secondary" disabled={saving || loadingBackup} onClick={() => void showHistory()}>問題の履歴を探す</button>
+          <button type="button" className="button secondary" disabled={busy} onClick={exportQuestions}>JSONを書き出す</button>
+          <button type="button" className="button secondary" disabled={busy} onClick={() => void showHistory()}>問題の履歴を探す</button>
         </div>
         {editable && <label htmlFor={id + '-import'}>JSONを下書きに読み込む
           <input id={id + '-import'} type="file" accept=".json,application/json" disabled={disabled} onChange={(event) => {
@@ -270,17 +333,18 @@ export function QuestionEditor({ gameId, target, editable, refresh }: {
         </label>}
         {history && (history.length ? <div>
           <label htmlFor={id + '-history'}>復元する問題セット</label>
-          <select id={id + '-history'} value={sourceId} disabled={saving || loadingBackup} onChange={(event) => setSourceId(event.target.value)}>
+          <select id={id + '-history'} value={sourceId} disabled={busy} onChange={(event) => setSourceId(event.target.value)}>
             <option value="">選択してください</option>
             {history.map((entry) => <option key={entry.id} value={entry.id}>
               {historyDate.format(new Date(entry.at))} ・ {entry.name} ・ {entry.kind === 'backup' ? '上書き前' : entry.stage === 'INDIVIDUAL' && target === 'final' ? 'ファイナル用の下書き' : '過去ゲーム'}
             </option>)}
           </select>
-          <button type="button" className="button secondary" disabled={saving || loadingBackup || !sourceId} onClick={() => void restore()}>履歴を下書きに読み込む</button>
+          <button type="button" className="button secondary" disabled={busy || !sourceId} onClick={() => void restore()}>履歴を下書きに読み込む</button>
         </div> : <p className="muted">このステージの復元履歴はまだありません。</p>)}
       </div>
     </div> : opened && !error && <p>読み込み中…</p>}
     {!data && error && <button className="button secondary" onClick={() => setVersion((value) => value + 1)}>再読み込み</button>}
+    {uploadingImage && <Notice>画像をアップロード中…</Notice>}
     {error && <Notice error>{error}</Notice>}
     {message && <Notice>{message}</Notice>}
   </details>;

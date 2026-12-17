@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
-import { choices, maxSpeedBonus, phaseLabels, type Choice, type PublicGame, type RankingEntry } from '../shared/game.js';
+import { choices, maxSpeedBonus, phaseLabels, type Choice, type PublicGame, type QuestionImage, type RankingEntry } from '../shared/game.js';
 import { api } from './live.js';
 
 export const number = new Intl.NumberFormat('ja-JP');
@@ -35,6 +35,21 @@ export function QuestionText({ text }: { text: string }) {
   return /\r|\n|^(?: {0,3}(?:#{1,6}\s|>|[-+*]\s|\d+[.)]\s|`{3}|~{3}|[-*_]{3,}\s*$)| {4})/.test(text)
     ? <QuizMarkdown text={text} className="question-copy" />
     : <h1 className="question-copy"><QuizText text={text} /></h1>;
+}
+
+export function QuizImage({ image, label, preview = false }: { image?: QuestionImage; label: string; preview?: boolean }) {
+  const base = preview ? '/api/host/questions/images/' : '/api/question-images/';
+  return image && <img className="quiz-image" src={base + image.id}
+    alt={image.alt?.trim() || label} decoding="async" />;
+}
+
+export function ChoiceContent({ text, image, choice, preview }: {
+  text: string; image?: QuestionImage; choice: Choice; preview?: boolean;
+}) {
+  return <span className="choice-content">
+    {text && <span><QuizText text={text} /></span>}
+    <QuizImage image={image} label={`選択肢 ${choice} の画像`} preview={preview} />
+  </span>;
 }
 
 export function Brand({ name = 'クイズ＄リモコネア' }: { name?: string }) {
@@ -116,7 +131,8 @@ export function QuestionHeading({ game }: { game: PublicGame }) {
         {bonus > 0 && <small>速度ボーナス 最大 +{number.format(bonus)} pt</small>}
       </span>
     </div>
-    <QuestionText text={question.text} />
+    {question.text && <QuestionText text={question.text} />}
+    <QuizImage image={question.images?.prompt} label="問題文の画像" />
   </div>;
 }
 
@@ -132,7 +148,8 @@ export function OptionsPanel({ game, selected, answer, enabled = false, onSelect
       }
       const status = game.reveal?.correct === choice ? 'correct' :
         game.reveal && answer === choice ? 'wrong' : selected === choice ? 'selected' : '';
-      const content = <><span className="choice-id">{choice}</span><span><QuizText text={question.options[choice]} /></span>
+      const content = <><span className="choice-id">{choice}</span>
+        <ChoiceContent text={question.options[choice]} image={question.images?.[choice]} choice={choice} />
         {status === 'correct' && <span className="choice-status">正解</span>}
         {status === 'wrong' && <span className="choice-status">不正解</span>}</>;
       const className = 'option ' + status;
@@ -187,7 +204,9 @@ export function Ranking({ entries, me }: { entries: RankingEntry[]; me?: string 
 export function Reveal({ game }: { game: PublicGame }) {
   if (!game.reveal) return null;
   return <section className="reveal" role="status" key={game.question?.id}>
-    <div className="reveal-title">正解は <strong>{game.reveal.correct}</strong> <span><QuizText text={game.question?.options[game.reveal.correct] ?? ''} /></span></div>
+    <div className="reveal-title">正解は <strong>{game.reveal.correct}</strong>{game.question &&
+      <ChoiceContent text={game.question.options[game.reveal.correct]}
+        image={game.question.images?.[game.reveal.correct]} choice={game.reveal.correct} />}</div>
     <QuizMarkdown text={game.reveal.explanation} />
   </section>;
 }

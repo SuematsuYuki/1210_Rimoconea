@@ -101,6 +101,19 @@ try {
   await host.locator('.question-preview mark').getByText('日本の硬貨', { exact: true }).waitFor();
   await host.getByLabel('選択肢 B', { exact: true }).fill('**アルミニウム**');
   await host.getByLabel('解説', { exact: true }).fill('**軽い金属**です。\n\n- 硬貨の素材です。');
+  const png = await request(base, '/api/public/qr.png', { raw: true });
+  const imageFile = { name: 'quiz-test.png', mimeType: 'image/png', buffer: Buffer.from(await png.arrayBuffer()) };
+  const imageFields = [
+    ['問題文', '硬貨の問題の画像'],
+    ['選択肢 B', 'アルミニウムの参考画像'],
+    ['選択肢 C', '画像だけの選択肢'],
+  ];
+  await host.getByLabel('選択肢 C', { exact: true }).fill('');
+  for (const [label, description] of imageFields) {
+    await host.getByLabel(label + 'の画像', { exact: true }).setInputFiles(imageFile);
+    await host.getByLabel(label + 'の画像の説明', { exact: true }).fill(description);
+    await host.locator('.question-preview').getByRole('img', { name: description }).evaluate((img) => img.decode());
+  }
   await host.locator('.question-preview h1 strong').getByText('1円玉', { exact: true }).waitFor();
   await host.locator('.question-preview li em').getByText('素材', { exact: true }).waitFor();
   await host.getByLabel('問題を選択').selectOption('2');
@@ -113,7 +126,11 @@ try {
   assert.equal(exported.suggestedFilename(), 'rimoconea-current-questions.json');
   const json = [];
   for await (const chunk of await exported.createReadStream()) json.push(chunk);
-  assert.match(JSON.parse(Buffer.concat(json).toString())[0].text, /\*\*1円玉\*\*/);
+  const [exportedQuestion] = JSON.parse(Buffer.concat(json).toString());
+  assert.match(exportedQuestion.text, /\*\*1円玉\*\*/);
+  assert.equal(exportedQuestion.images.C.alt, '画像だけの選択肢');
+  assert.equal(exportedQuestion.options.C, '');
+  await request(base, '/api/question-images/' + exportedQuestion.images.prompt.id, { status: 404 });
   await host.getByRole('button', { name: '問題の履歴を探す' }).click();
   await host.getByLabel('復元する問題セット').locator('option').nth(1).waitFor({ state: 'attached' });
   await host.getByLabel('復元する問題セット').selectOption({ index: 1 });
@@ -154,6 +171,13 @@ try {
   await screen.locator('mark').getByText('日本の硬貨', { exact: true }).waitFor();
   await screen.locator('.option strong').getByText('アルミニウム', { exact: true }).waitFor();
   await alice.locator('.question-copy li em').getByText('素材', { exact: true }).waitFor();
+  for (const page of [alice, screen]) {
+    for (const [, description] of imageFields) {
+      const image = page.getByRole('img', { name: description, exact: true });
+      await image.evaluate((img) => img.decode());
+    }
+    await checkWidth(page);
+  }
   await host.getByLabel('ヒントの文章').fill('持つと軽く感じる金属です。');
   await host.getByRole('button', { name: 'ヒント公開', exact: true }).click();
   await screen.getByText('持つと軽く感じる金属です。', { exact: true }).waitFor();

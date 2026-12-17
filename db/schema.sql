@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS rimoconea.questions (
   UNIQUE (game_id, position)
 );
 
+ALTER TABLE rimoconea.questions ADD COLUMN IF NOT EXISTS images jsonb CHECK (jsonb_typeof(images) = 'object');
+
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'games_current_question_fk'
@@ -157,6 +159,12 @@ CREATE TABLE IF NOT EXISTS rimoconea.bgm_track (
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 140),
   data bytea NOT NULL CHECK (octet_length(data) BETWEEN 1 AND 12582912)
 );
+
+CREATE TABLE IF NOT EXISTS rimoconea.question_images (
+  id uuid PRIMARY KEY,
+  content_type text NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
+  data bytea NOT NULL CHECK (octet_length(data) BETWEEN 1 AND 5242880)
+);
 INSERT INTO rimoconea.current_game (singleton) VALUES (true) ON CONFLICT DO NOTHING;
 
 ALTER TABLE rimoconea.games ENABLE ROW LEVEL SECURITY;
@@ -168,3 +176,4 @@ ALTER TABLE rimoconea.lifelines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.audience_votes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.current_game ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rimoconea.bgm_track ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rimoconea.question_images ENABLE ROW LEVEL SECURITY;

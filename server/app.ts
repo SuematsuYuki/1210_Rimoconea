@@ -1,18 +1,19 @@
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
+import express, { type ErrorRequestHandler, type RequestHandler, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import QRCode from 'qrcode';
 import { Server } from 'socket.io';
 import { z } from 'zod';
-import { choices, lifelineKinds } from '../shared/game.js';
+import { choices, lifelineKinds, maxQuestionImageBytes } from '../shared/game.js';
 import { hostAuth, playerToken } from './auth.js';
 import { participantUrl, type Config } from './config.js';
 import { openDatabase } from './db.js';
 import { GameService, HttpError } from './game.js';
 import { readBgmAudio, readBgmInfo, uploadBgm } from './bgm.js';
 import { questionsSchema } from '../shared/questions.js';
+import { readQuestionImage, storeQuestionImage } from './questions.js';
 
 const uuid = z.uuid();
 const safeText = (max: number) => z.string().trim().normalize('NFC').min(1).max(max)
@@ -114,6 +115,20 @@ export async function createQuizServer(config: Config) {
   app.use('/api', express.json({ limit: '4kb' }));
   app.get('/api/public/config', (_req, res) => res.json({ joinUrl: url }));
   app.get('/api/public/qr.png', (_req, res) => res.type('png').send(qr));
+  async function sendQuestionImage(id: string, res: Response, published = false) {
+    const image = await readQuestionImage(db, id);
+    if (!image) throw new HttpError(404, '画像が見つかりません。');
+    if (published) res.set('Cache-Control', 'private, max-age=3600');
+    res.type(image.content_type).send(Buffer.from(image.data));
+  }
+  app.get('/api/question-images/:id', async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const { game: { question } } = await game.snapshot();
+    if (!Object.values(question?.images ?? {}).some((image) => image.id === id)) {
+      throw new HttpError(404, '画像が見つかりません。');
+    }
+    await sendQuestionImage(id, res, true);
+  });
   app.get('/api/state', async (req, res) => res.json(await game.snapshot(playerToken(req))));
   app.use('/api/player', rateLimit({ windowMs: 60_000, limit: 1200, ...jsonErrors }));
   app.post('/api/player/join', async (req, res) => {
@@ -165,6 +180,14 @@ export async function createQuizServer(config: Config) {
     const result = await game.saveQuestions(questionInput.parse(req.body));
     changed();
     res.json(result);
+  });
+  app.post('/api/host/questions/images', express.raw({ type: 'application/octet-stream', limit: maxQuestionImageBytes }), async (req, res) => {
+    const image = await storeQuestionImage(db, req.body);
+    if (!image) throw new HttpError(400, 'JPEG・PNG・WebP・GIFの画像を選んでください。');
+    res.json(image);
+  });
+  app.get('/api/host/questions/images/:id', async (req, res) => {
+    await sendQuestionImage(uuid.parse(req.params.id), res);
   });
   app.post('/api/host/stage', requireHost, async (req, res) => {
     await game.changeStage(stageInput.parse(req.body));

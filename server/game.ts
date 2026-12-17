@@ -3,7 +3,7 @@ import { canJoinGame, canPlayHeartbeat, choices, maxSpeedBonus, speedBonusWindow
 import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, QuestionDraft, QuestionHistoryEntry, QuestionTarget, RankingEntry, Snapshot, SoundSettings, Stage } from '../shared/game.js';
 import type { Config } from './config.js';
 import type { Database, Queryable } from './db.js';
-import { insertQuestions, loadQuestions, readQuestions } from './questions.js';
+import { hasQuestionImages, insertQuestions, loadQuestions, readQuestions } from './questions.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -21,6 +21,7 @@ interface GameRow {
 }
 interface QuestionRow {
   id: string; position: number; text: string; options: Options;
+  images: QuestionDraft['images'] | null;
   points: number; correct_choice: Choice; explanation: string;
 }
 interface RankingRow { id: string; nickname: string; points: number; token_hash: string }
@@ -253,6 +254,9 @@ export class GameService {
         throw new HttpError(409, '個人戦からファイナル用の問題を編集してください。');
       }
       if (input.target === 'current' && game.phase !== 'WAITING') throw new HttpError(409, '出題前に問題を編集してください。');
+      if (!await hasQuestionImages(tx, input.questions)) {
+        throw new HttpError(400, '保存先にない画像が含まれています。画像を選び直してください。');
+      }
       const previous = input.target === 'final' ? await finalQuestions(tx, game.id) : await readQuestions(tx, game.id);
       await tx.query('INSERT INTO rimoconea.question_backups (game_id, target, questions) VALUES ($1, $2, $3::jsonb)',
         [game.id, input.target, JSON.stringify(previous)]);
@@ -546,7 +550,7 @@ export class GameService {
       const game = await lockCurrent(tx, 'SHARE');
       if (!game) throw new Error('Active game was not initialized');
       const { rows: [question] } = await tx.query<QuestionRow>(
-        'SELECT id, position, text, options, points, correct_choice, explanation FROM rimoconea.questions WHERE id = $1',
+        'SELECT id, position, text, options, images, points, correct_choice, explanation FROM rimoconea.questions WHERE id = $1',
         [game.current_question_id],
       );
       const { rows: [{ count }] } = await tx.query<{ count: number }>(
@@ -610,6 +614,7 @@ export class GameService {
           },
           question: question ? {
             id: question.id, order: question.position, text: question.text, options: question.options, points: question.points,
+            ...(question.images && { images: question.images }),
           } : null,
           questionNumber: question?.position ?? 0,
           questionCount: count,

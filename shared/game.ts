@@ -4,12 +4,19 @@ export type Phase = 'WAITING' | 'QUESTION_READY' | 'QUESTION_OPEN' |
   'QUESTION_CLOSED' | 'ANSWER_REVEALED' | 'FINISHED';
 export type Action = 'start' | 'open' | 'close' | 'reveal' | 'next' | 'finish' | 'new';
 export type Options = Record<Choice, string>;
+export type QuestionImageSlot = 'prompt' | Choice;
+export interface QuestionImage {
+  id: string;
+  alt?: string;
+}
+export type QuestionImages = Partial<Record<QuestionImageSlot, QuestionImage>>;
+export const maxQuestionImageBytes = 5 * 1024 * 1024;
 export type Stage = 'INDIVIDUAL' | 'FINAL';
 export type QuestionTarget = 'current' | 'final';
 export const speedBonusWindowMs = 30_000;
 
 export function maxSpeedBonus(points: number) {
-  return Math.floor(points / 5);
+  return Math.floor(points / 10);
 }
 
 export type DistributionData = Record<Choice, { count: number; percentage: number }>;
@@ -34,6 +41,7 @@ export interface PublicQuestion {
   order: number;
   text: string;
   options: Options;
+  images?: QuestionImages;
   points: number;
 }
 

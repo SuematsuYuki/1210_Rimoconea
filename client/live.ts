@@ -9,15 +9,17 @@ export class RequestError extends Error {
 }
 
 export async function api<T>(path: string, options: { token?: string; body?: object } = {}): Promise<T> {
+  const { body } = options;
+  const upload = body instanceof Blob;
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 8_000);
+  const timeout = window.setTimeout(() => controller.abort(), upload ? 30_000 : 8_000);
   try {
     const headers: Record<string, string> = {};
     if (options.token) headers.Authorization = 'Bearer ' + options.token;
-    if (options.body) headers['Content-Type'] = 'application/json';
+    if (body) headers['Content-Type'] = upload ? 'application/octet-stream' : 'application/json';
     const response = await fetch(path, {
-      method: options.body ? 'POST' : 'GET', headers,
-      body: options.body && JSON.stringify(options.body), signal: controller.signal,
+      method: body ? 'POST' : 'GET', headers,
+      body: upload ? body : body && JSON.stringify(body), signal: controller.signal,
     });
     if (!response.ok) {
       const data = await response.json().catch(() => null);

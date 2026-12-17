@@ -98,6 +98,9 @@ input::placeholder { color: #9ca4c1; }
 .question-editor summary { cursor: pointer; font-weight: 800; }
 .question-editor .editor-fields { display: grid; gap: 12px; margin-top: 15px; }
 .question-editor .editor-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.image-field { display: grid; gap: 6px; margin-block: 8px; }
+.image-field input { display: block; width: 100%; min-width: 0; font-size: .875rem; }
+.image-field .button { justify-self: start; }
 .question-editor .notice { margin-top: 12px; }
 .question-preview, .question-backups {
   display: grid; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
@@ -149,6 +152,11 @@ input::placeholder { color: #9ca4c1; }
 }
 .question-meta strong { color: var(--gold); font-size: 1.2em; }
 .question-heading .question-copy { font-size: clamp(1.3rem, 4.8vw, 2.1rem); line-height: 1.45; }
+.quiz-image { display: block; max-width: 100%; max-height: min(36vh, 360px); object-fit: contain; border-radius: 6px; }
+.question-heading > .quiz-image { justify-self: center; }
+.choice-content { display: inline-grid; min-width: 0; gap: 6px; vertical-align: middle; }
+.choice-content .quiz-image { max-height: min(22vh, 180px); }
+.reveal-title .choice-content { margin-inline-start: .35em; }
 .question-copy, .option > span:nth-child(2), .reveal-title > span { font-weight: 500; overflow-wrap: anywhere; }
 .question-copy strong, .option > span:nth-child(2) strong, .reveal-title > span strong, .quiz-markdown strong { font-weight: 900; }
 .quiz-markdown > :first-child { margin-top: 0; }

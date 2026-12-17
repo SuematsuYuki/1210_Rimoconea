@@ -13,8 +13,8 @@ test('個人戦の速度ボーナスは正解だけに付き、30秒境界と順
   let cookie = await login(fixture.base);
   let { game } = await request(fixture.base, '/api/state');
   const cases = [
-    { time: 0, choice: 'B', total: 120, bonus: 20 },
-    { time: 15_000, choice: 'B', total: 110, bonus: 10 },
+    { time: 0, choice: 'B', total: 110, bonus: 10 },
+    { time: 15_000, choice: 'B', total: 105, bonus: 5 },
     { time: 29_999, choice: 'B', total: 101, bonus: 1 },
     { time: 30_000, choice: 'B', total: 100, bonus: 0 },
     { time: 0, choice: 'A', total: 0, bonus: 0 },
