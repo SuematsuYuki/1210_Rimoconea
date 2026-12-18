@@ -13,7 +13,8 @@ function nextAction(game: PublicGame): { action: Action; label: string } {
     case 'QUESTION_OPEN': return { action: 'close', label: '回答受付を締め切る' };
     case 'QUESTION_CLOSED': return { action: 'reveal', label: '正解を発表' };
     case 'ANSWER_REVEALED': return game.questionNumber === game.questionCount
-      ? { action: 'finish', label: 'ゲームを終了して最終順位を表示' }
+      ? { action: 'finish', label: game.stage === 'FINAL'
+        ? 'ファイナルを終了して結果を表示' : 'ゲームを終了して最終順位を表示' }
       : { action: 'next', label: '次の問題を出題' };
     case 'FINISHED': return { action: 'new', label: '新しいゲームを作成' };
   }

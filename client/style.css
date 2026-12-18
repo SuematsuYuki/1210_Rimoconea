@@ -323,6 +323,56 @@ button.option:not(:disabled):hover { --edge: #c3b6ff; --fill: #383369; }
 .screen-finish .ranking { font-size: clamp(1.05rem, min(2.6vw, 4vh), 2.65rem); }
 .ranking-page { margin-top: 14px; color: var(--muted); text-align: center; }
 
+.screen-finale {
+  align-content: end; justify-items: center; overflow: hidden; min-height: 100svh;
+  padding-bottom: clamp(32px, 10svh, 116px);
+  background: radial-gradient(ellipse at 55% 18%, #3556b7 0%, #171b59 40%, #0b102f 66%, #070a1a 100%);
+}
+.screen-finale::before { content: none; }
+.finale-aura {
+  position: absolute; z-index: -1; pointer-events: none; inset: 0;
+  background:
+    radial-gradient(ellipse at 80% 0%, #8c85ff94, transparent 44%),
+    radial-gradient(ellipse at 15% 78%, #a45bff52, transparent 48%),
+    linear-gradient(124deg, transparent 32%, #a8ebff21 46%, transparent 60%),
+    linear-gradient(64deg, transparent 54%, #b2ccff29 62%, transparent 78%);
+}
+.finale-aura::before, .finale-aura::after {
+  content: ""; position: absolute; border-radius: 50%; aspect-ratio: 1;
+  top: 28%; left: 50%; transform: translate(-50%, -50%);
+  border: 1px solid #d8ddff55; box-shadow: inset 0 0 60px #abc9ff24, 0 0 56px #9ba4ff33;
+}
+.finale-aura::before { width: clamp(260px, 58vw, 970px); }
+.finale-aura::after { width: clamp(210px, 46vw, 760px); }
+.finale-nameplate {
+  display: grid; gap: clamp(8px, 1.5svh, 18px); text-align: center;
+  width: min(100%, 1440px);
+  animation: finale-entrance 850ms ease-out both;
+}
+.finale-banner {
+  position: relative; container-type: inline-size; overflow: hidden; aspect-ratio: 2172 / 460;
+}
+.finale-banner-art {
+  position: absolute; inset-inline: 0; top: -30.43%; display: block; width: 100%; height: auto;
+}
+.finale-nickname {
+  position: absolute; inset: 54% 25% 13% 25%; display: grid; place-items: center;
+  font-family: "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", Georgia, serif;
+  font-weight: 900; line-height: 1; white-space: nowrap; color: #fff45a;
+  background: radial-gradient(ellipse at 50% 70%, #070c10, #0a0e12 70%, #0a1017);
+  clip-path: polygon(3% 0, 97% 0, 100% 50%, 97% 100%, 3% 100%, 0 50%);
+}
+.finale-nickname-short { font-size: 5.7cqw; }
+.finale-nickname-medium { font-size: 3.3cqw; }
+.finale-nickname-long { font-size: 1.95cqw; }
+.finale-score { color: #d5defa; font-size: clamp(.95rem, 2vw, 1.75rem); }
+.finale-score strong { display: inline-block; margin-inline-start: .35em; color: var(--gold); font-variant-numeric: tabular-nums; }
+.finale-score strong span { font-size: .8em; }
+@keyframes finale-entrance {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (max-width: 730px) {
   .host-grid, .screen-stage, .screen-stage.with-distribution, .screen-lobby { grid-template-columns: minmax(0, 1fr); }
   .screen-lobby { min-height: auto; }

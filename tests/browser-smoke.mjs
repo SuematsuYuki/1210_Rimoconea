@@ -270,11 +270,28 @@ try {
   await host.getByRole('button', { name: 'ファイナルへ進む・再開' }).click();
   await host.getByRole('heading', { name: '登壇者の回答を入力' }).waitFor();
   await host.getByText('回答を受け付けました。', { exact: true }).waitFor();
+  const { game: finalGame } = await request(base, '/api/state');
+  for (let order = finalGame.questionNumber; order <= finalGame.questionCount; order++) {
+    await host.getByRole('button', { name: '回答受付を締め切る' }).click();
+    await host.getByRole('button', { name: '正解を発表' }).click();
+    if (order < finalGame.questionCount) await host.getByRole('button', { name: '次の問題を出題' }).click();
+  }
+  await screen.locator('.screen-question .reveal').waitFor();
+  assert.equal(await screen.locator('.finale-banner').count(), 0);
+  await host.getByRole('button', { name: 'ファイナルを終了して結果を表示' }).click();
+  const finalistName = screen.getByRole('heading', { name: 'WebKit テスト', exact: true });
+  await finalistName.waitFor();
+  await screen.locator('.finale-banner-art').evaluate((image) => image.decode());
+  await screen.getByText('1,000 pt', { exact: true }).waitFor();
+  await checkWidth(screen);
+  await screen.screenshot({ path: screenshotDir + '/screen-finale.png', animations: 'disabled' });
+  await screen.reload();
+  await finalistName.waitFor();
   host.once('dialog', (dialog) => void dialog.accept());
   await host.getByRole('button', { name: '第1問からやり直す' }).click();
   await screen.getByRole('heading', { name: 'まもなくファイナル開始' }).waitFor();
   assert.deepEqual(errors, []);
-  console.info('Browser smoke passed: late join, same-browser re-entry, edited questions, BGM, lifelines, stage switch and replay');
+  console.info('Browser smoke passed: late join, same-browser re-entry, edited questions, BGM, lifelines, stage switch, finale and replay');
 } catch (error) {
   if (errors.length) console.error('Browser errors:', errors);
   throw error;

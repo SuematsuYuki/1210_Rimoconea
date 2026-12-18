@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { RankingEntry } from '../shared/game.js';
-import { Distribution, FinalistBanner, JoinCode, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal } from './components.js';
+import { Distribution, FinalistBanner, JoinCode, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
 import { useLive } from './live.js';
+
+const finaleBanner = new URL('./finale-banner.png', import.meta.url).href;
 
 function FinalRankings({ entries }: { entries: RankingEntry[] }) {
   const [page, setPage] = useState(0);
@@ -22,6 +24,24 @@ function FinalRankings({ entries }: { entries: RankingEntry[] }) {
 export function Screen() {
   const { snapshot, error } = useLive('public');
   const game = snapshot?.game;
+
+  if (game?.stage === 'FINAL' && game.phase === 'FINISHED' && game.finalist) {
+    const points = game.rankings?.[0]?.points;
+    const nickname = game.finalist.nickname;
+    const length = Array.from(nickname).length;
+    const nameSize = length <= 8 ? 'short' : length <= 14 ? 'medium' : 'long';
+    return <main className="screen-main screen-finale" key={game.id}>
+      <div className="finale-aura" aria-hidden="true" />
+      <section className="finale-nameplate" aria-labelledby="finale-name">
+        <div className="finale-banner">
+          <img className="finale-banner-art" src={finaleBanner} width="2172" height="724" alt="" />
+          <h1 id="finale-name" className={`finale-nickname finale-nickname-${nameSize}`}>{nickname}</h1>
+        </div>
+        {points !== undefined && <p className="finale-score">ファイナル得点 <strong>{number.format(points)} <span>pt</span></strong></p>}
+      </section>
+    </main>;
+  }
+
   return <main className="screen-main">
     <header className="screen-header">
       <span className="screen-brand">{game && game.phase !== 'WAITING' ? game.name : ''}</span>
