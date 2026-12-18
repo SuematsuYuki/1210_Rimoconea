@@ -30,11 +30,8 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   assert.equal(game.stage, 'FINAL');
   assert.equal(game.finalist, null);
   assert.equal(game.playerCount, 0);
-  await move('start');
-  assert.equal(game.phase, 'QUESTION_OPEN');
-  await request(base, '/api/host/answer', {
-    cookie, body: { gameId: game.id, questionId: game.question.id, choice: 'A' }, status: 409,
-  });
+  await act(base, cookie, game, 'start', 409);
+  assert.equal((await active()).phase, 'WAITING');
   await stage('individual');
   game = await active();
   assert.equal(game.id, initial);
@@ -42,7 +39,7 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   await stage('final');
   game = await active();
   assert.equal(game.id, unassignedFinal);
-  assert.equal(game.phase, 'QUESTION_OPEN');
+  assert.equal(game.phase, 'WAITING');
   await stage('individual');
   game = await active();
 

@@ -321,6 +321,9 @@ export class GameService {
       }
       const transition = transitions[input.action];
       if (game.phase !== transition.from) throw new HttpError(409, '現在の状態ではこの操作を実行できません。');
+      if (input.action === 'start' && game.stage === 'FINAL' && !game.finalist_id) {
+        throw new HttpError(409, '個人戦に戻り、登壇者を1人選んでください。');
+      }
       if (game.current_question_id && ['open', 'close'].includes(input.action)) {
         const poll = audiencePoll(await readLifelines(tx, game.id), game.current_question_id);
         if (poll && !poll.closed_at) throw new HttpError(409, '会場投票を締め切ってください。');

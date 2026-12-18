@@ -24,9 +24,10 @@ function FinalRankings({ entries }: { entries: RankingEntry[] }) {
 export function Screen() {
   const { snapshot, error } = useLive('public');
   const game = snapshot?.game;
+  const isFinal = game?.stage === 'FINAL';
+  const finalPoints = isFinal && game.finalist ? game.rankings?.[0]?.points : undefined;
 
-  if (game?.stage === 'FINAL' && game.phase === 'FINISHED') {
-    const points = game.rankings?.[0]?.points;
+  if (isFinal && game.phase === 'FINISHED') {
     const title = game.finalist?.nickname ?? 'ファイナル終了';
     const length = Array.from(title).length;
     const nameSize = length <= 8 ? 'short' : length <= 14 ? 'medium' : 'long';
@@ -34,10 +35,10 @@ export function Screen() {
       <div className="finale-aura" aria-hidden="true" />
       <section className="finale-nameplate" aria-labelledby="finale-name">
         <div className="finale-banner">
-          <img className="finale-banner-art" src={finaleBanner} width="2172" height="724" alt="" />
+          <img className="finale-banner-art" src={finaleBanner} width="2172" height="724" alt="RIMOCONEA" />
           <h1 id="finale-name" className={`finale-nickname finale-nickname-${nameSize}`}>{title}</h1>
         </div>
-        {points !== undefined && <p className="finale-score">ファイナル得点 <strong>{number.format(points)} <span>pt</span></strong></p>}
+        {finalPoints !== undefined && <p className="finale-score">ファイナル得点 <strong>{number.format(finalPoints)} <span>pt</span></strong></p>}
       </section>
     </main>;
   }
@@ -50,7 +51,7 @@ export function Screen() {
     {!game ? <Notice>{error ? '通信の回復を待っています…' : 'ゲーム情報を読み込んでいます…'}</Notice> : <>
     <FinalistBanner game={game} />
     {game.phase === 'WAITING' ? game.stage === 'FINAL' ? (
-      <section className="panel screen-finish"><h1>まもなくファイナル開始</h1></section>
+      <section className="panel screen-finish"><h1>{game.finalist ? 'まもなくファイナル開始' : '登壇者の選出をお待ちください'}</h1></section>
     ) : (
       <section className="screen-lobby">
         <div className="screen-lobby-name">
@@ -63,18 +64,20 @@ export function Screen() {
     ) : game.phase === 'FINISHED' ? (
       <FinalRankings key={game.id} entries={game.rankings ?? []} />
     ) : (
-      <section className={'screen-stage' + (game.distribution ? ' with-distribution' : '')}>
+      <section className={isFinal ? 'screen-stage screen-stage-final' : 'screen-stage' + (game.distribution ? ' with-distribution' : '')}>
         <div className="panel screen-question">
           <QuestionHeading game={game} /><OptionsPanel game={game} /><Reveal game={game} />
+          {isFinal && <LifelineInfo game={game} />}
+          {finalPoints !== undefined && <p className="screen-count">ファイナル得点 <strong>{number.format(finalPoints)}</strong> pt</p>}
         </div>
-        <aside className="panel screen-info">
+        {!isFinal && <aside className="panel screen-info">
           <h2>回答済み</h2><div className="screen-count"><strong>{game.answeredCount}</strong><span> / {game.playerCount} 人</span></div>
           <LifelineInfo game={game} showOpen showResults={!game.distribution} />
           {game.distribution && <Distribution data={game.distribution} />}
           {game.reveal && game.rankings && game.rankings.length > 0 && <div className="screen-leaders">
             <h2>獲得ポイント</h2><Ranking entries={game.rankings.slice(0, 3)} />
           </div>}
-        </aside>
+        </aside>}
       </section>
     )}</>}
   </main>;

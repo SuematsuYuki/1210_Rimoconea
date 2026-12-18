@@ -86,8 +86,9 @@ try {
   await alice.getByText('参加が完了しました', { exact: true }).waitFor();
   await host.getByLabel('管理者パスワード').fill(password);
   await host.getByRole('button', { name: 'ログイン' }).click();
-  await host.getByRole('button', { name: 'ファイナルへ進む・再開' }).click();
-  await screen.getByRole('heading', { name: 'まもなくファイナル開始' }).waitFor();
+  await host.getByRole('button', { name: 'ファイナル画面を確認' }).click();
+  await screen.getByRole('heading', { name: '登壇者の選出をお待ちください' }).waitFor();
+  assert.equal(await host.getByRole('button', { name: 'ゲームを開始して第1問を出題' }).count(), 0);
   await alice.getByText('会場スクリーンをご覧ください。', { exact: true }).waitFor();
   await host.getByRole('button', { name: '個人戦に戻る' }).click();
   await qr.waitFor();
@@ -259,6 +260,8 @@ try {
     assert.equal(await page.locator('.question-heading, .options').count(), 0);
   }
   const answerControls = host.getByRole('region', { name: '登壇者の回答を入力' });
+  assert.equal(await screen.getByRole('heading', { name: '回答済み' }).count(), 0);
+  assert.equal(await host.getByRole('heading', { name: '回答分布' }).count(), 0);
   await answerControls.getByRole('button', { name: 'B エクアドル', exact: true }).click();
   assert.equal(await host.getByRole('button', { name: 'B エクアドル', exact: true }).count(), 1);
   await host.getByRole('button', { name: '登壇者のファイナルアンサーを確定' }).click();
@@ -281,7 +284,7 @@ try {
   await host.getByRole('button', { name: 'ファイナルを終了して結果を表示' }).click();
   const finalistName = screen.getByRole('heading', { name: 'WebKit テスト', exact: true });
   await finalistName.waitFor();
-  await screen.locator('.finale-banner-art').evaluate((image) => image.decode());
+  await screen.getByRole('img', { name: 'RIMOCONEA', exact: true }).evaluate((image) => image.decode());
   await screen.getByText('1,000 pt', { exact: true }).waitFor();
   await checkWidth(screen);
   await screen.screenshot({ path: screenshotDir + '/screen-finale.png', animations: 'disabled' });

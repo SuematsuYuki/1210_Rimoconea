@@ -117,7 +117,9 @@ function StageControls({ game, players, disabled, switchStage }: {
             </option>)}
           </select>
         </label>
-        <button type="submit" className="button gold-button" disabled={disabled}>ファイナルへ進む・再開</button>
+        <button type="submit" className="button gold-button" disabled={disabled}>
+          {finalistId ? 'ファイナルへ進む・再開' : 'ファイナル画面を確認'}
+        </button>
       </form>}
     <div className="host-audio-buttons">
       <button type="button" className="button secondary"
@@ -228,10 +230,10 @@ export function Host() {
         <div className="host-column">
           <section className="panel host-controls">
             <div className="section-heading"><h2>ゲーム進行</h2><span className="muted">{game.questionNumber} / {game.questionCount} 問</span></div>
-            <div className="host-numbers">
+            {game.stage === 'INDIVIDUAL' && <div className="host-numbers">
               <div><span>参加者</span><strong>{game.playerCount}<small> 人</small></strong></div>
               <div><span>回答済み</span><strong>{game.answeredCount}<small> / {game.playerCount} 人</small></strong></div>
-            </div>
+            </div>}
             {game.stage === 'INDIVIDUAL' && <label className="speed-bonus-setting">
               <span>スピードボーナス {game.speedBonusEnabled ? 'ON' : 'OFF'}</span>
               {game.phase === 'WAITING' && <input type="checkbox" role="switch" aria-label="スピードボーナス"
@@ -243,7 +245,9 @@ export function Host() {
             {action.action === 'new' && game.stage !== 'FINAL' && <label className="new-game-label">新しいゲーム名（任意）
               <input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
             </label>}
-            {!(action.action === 'new' && game.stage === 'FINAL') &&
+            {game.stage === 'FINAL' && game.phase === 'WAITING' && !game.finalist ?
+              <Notice>ファイナルを始めるには、個人戦に戻って登壇者を1人選んでください。</Notice> :
+              !(action.action === 'new' && game.stage === 'FINAL') &&
               <button className="button gold-button" disabled={busy || !synced || sent === revisionKey || game.lifelines?.audience?.open}
                 onClick={() => void advance()}>{action.label}</button>}
             <FinalHostAnswer key={'answer-' + (game.question?.id ?? game.id)} game={game} disabled={busy || !synced}
@@ -257,7 +261,7 @@ export function Host() {
           {game.stage === 'INDIVIDUAL' && <QuestionEditor key={game.id + ':final'} gameId={game.id} target="final" editable refresh={refresh} />}
           {game.question && <section className="panel host-question">
             <QuestionHeading game={game} /><OptionsPanel game={game} /><Reveal game={game} />
-            <h2>回答分布</h2><Distribution data={host.distribution} />
+            {game.stage === 'INDIVIDUAL' && <><h2>回答分布</h2><Distribution data={host.distribution} /></>}
           </section>}
           <section className="panel">
             <h2>回答履歴</h2>
@@ -272,17 +276,19 @@ export function Host() {
         <aside className="host-column">
           <StageControls key={'stage-' + game.id} game={game} players={host.players} disabled={busy || !synced}
             switchStage={(action, finalistId) => void run('/api/host/stage', { gameId: game.id, revision: game.revision, action, finalistId })} />
-          <section className="panel host-standings" aria-label={game.phase === 'FINISHED' ? '最終順位' : '現在の順位'}>
+          {game.stage === 'INDIVIDUAL' ? <section className="panel host-standings" aria-label={game.phase === 'FINISHED' ? '最終順位' : '現在の順位'}>
             <div className="section-heading"><h2>{game.phase === 'FINISHED' ? '最終順位' : '現在の順位'}</h2>
-              <span className="muted">{game.stage === 'FINAL' ? 'ファイナル得点' : '総合点'}</span></div>
+              <span className="muted">総合点</span></div>
             <Ranking entries={host.players} />
-            {host.finalTotals && <dl className="host-score-totals">
+          </section> : host.finalTotals && <section className="panel host-standings" aria-label="登壇者の得点">
+            <h2>登壇者の得点</h2>
+            <dl className="host-score-totals">
               <div><dt>個人戦</dt><dd>{number.format(host.finalTotals.individual)} pt</dd></div>
               <div><dt>ファイナル</dt><dd>{number.format(host.finalTotals.final)} pt</dd></div>
               <div><dt>総合点</dt><dd>{number.format(host.finalTotals.combined)} pt</dd></div>
-            </dl>}
-          </section>
-          <section className="panel host-qr"><h2>参加用QRコード</h2><JoinCode /></section>
+            </dl>
+          </section>}
+          {game.stage === 'INDIVIDUAL' && <section className="panel host-qr"><h2>参加用QRコード</h2><JoinCode /></section>}
         </aside>
       </div>
     </main>
