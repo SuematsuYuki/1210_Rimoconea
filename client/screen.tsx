@@ -26,6 +26,11 @@ export function Screen() {
   const game = snapshot?.game;
   const isFinal = game?.stage === 'FINAL';
   const finalPoints = isFinal && game.finalist ? game.rankings?.[0]?.points : undefined;
+  useEffect(() => {
+    if (!isFinal) return;
+    const banner = new Image();
+    banner.src = finaleBanner;
+  }, [isFinal]);
 
   if (isFinal && game.phase === 'FINISHED') {
     const title = game.finalist?.nickname ?? 'ファイナル終了';
