@@ -287,6 +287,15 @@ try {
   await screen.screenshot({ path: screenshotDir + '/screen-finale.png', animations: 'disabled' });
   await screen.reload();
   await finalistName.waitFor();
+  const finished = await request(base, '/api/state');
+  const unassignedScreen = await desktop.newPage();
+  await unassignedScreen.route('**/api/state', (route) => route.fulfill({
+    json: { ...finished, game: { ...finished.game, finalist: null, rankings: [] } },
+  }));
+  await unassignedScreen.goto(base + '/screen');
+  await unassignedScreen.getByRole('heading', { name: 'ファイナル終了', exact: true }).waitFor();
+  assert.equal(await unassignedScreen.getByRole('heading', { name: '最終ランキング' }).count(), 0);
+  await unassignedScreen.close();
   host.once('dialog', (dialog) => void dialog.accept());
   await host.getByRole('button', { name: '第1問からやり直す' }).click();
   await screen.getByRole('heading', { name: 'まもなくファイナル開始' }).waitFor();

@@ -25,17 +25,17 @@ export function Screen() {
   const { snapshot, error } = useLive('public');
   const game = snapshot?.game;
 
-  if (game?.stage === 'FINAL' && game.phase === 'FINISHED' && game.finalist) {
+  if (game?.stage === 'FINAL' && game.phase === 'FINISHED') {
     const points = game.rankings?.[0]?.points;
-    const nickname = game.finalist.nickname;
-    const length = Array.from(nickname).length;
+    const title = game.finalist?.nickname ?? 'ファイナル終了';
+    const length = Array.from(title).length;
     const nameSize = length <= 8 ? 'short' : length <= 14 ? 'medium' : 'long';
     return <main className="screen-main screen-finale" key={game.id}>
       <div className="finale-aura" aria-hidden="true" />
       <section className="finale-nameplate" aria-labelledby="finale-name">
         <div className="finale-banner">
           <img className="finale-banner-art" src={finaleBanner} width="2172" height="724" alt="" />
-          <h1 id="finale-name" className={`finale-nickname finale-nickname-${nameSize}`}>{nickname}</h1>
+          <h1 id="finale-name" className={`finale-nickname finale-nickname-${nameSize}`}>{title}</h1>
         </div>
         {points !== undefined && <p className="finale-score">ファイナル得点 <strong>{number.format(points)} <span>pt</span></strong></p>}
       </section>
