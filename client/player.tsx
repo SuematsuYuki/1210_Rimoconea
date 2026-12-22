@@ -32,10 +32,17 @@ export function Player() {
     <main className="player-main">
       {error && <Notice error>{error.message}</Notice>}
       {!game ? <Notice>ゲーム情報を読み込んでいます…</Notice> : game.stage === 'FINAL' ? (
+        player?.canVote && game.question && game.lifelines?.audience?.open ? (
+          <section className="panel player-question" key={game.question.id}>
+            <QuestionHeading game={game} />
+            <AudienceVote game={game} player={player} token={token} synced={synced} refresh={refresh} />
+          </section>
+        ) : (
         <section className="lobby-card panel" role="status">
           <h1>ファイナルステージ</h1>
           <p className="lobby-detail">会場スクリーンをご覧ください。</p>
         </section>
+        )
       ) : !player && !canJoinGame(game.phase) ? (
         <section className="panel final-player">
           <Phase game={game} />

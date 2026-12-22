@@ -1,9 +1,25 @@
 import { useEffect, useState } from 'react';
-import type { RankingEntry } from '../shared/game.js';
+import type { LifelineKind, RankingEntry } from '../shared/game.js';
 import { Distribution, FinalistBanner, JoinCode, LifelineInfo, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
 import { useLive } from './live.js';
 
 const finaleBanner = new URL('./finale-banner.png', import.meta.url).href;
+
+function FinalLifelines({ used }: { used: LifelineKind[] }) {
+  return <ul className="final-lifeline-list" aria-label="ライフライン">
+    {(['narrow', 'audience'] as const).map((kind) => {
+      const name = kind === 'narrow' ? '50:50' : 'オーディエンス';
+      const consumed = used.includes(kind);
+      return <li className="final-lifeline" key={kind} aria-label={`${name}・${consumed ? '使用済み' : '未使用'}`}>
+        <span className="final-lifeline-icon" aria-hidden="true">
+          {kind === 'narrow' ? name : <span className="audience-icon"><i /><i /><i /></span>}
+          {consumed && <span className="final-lifeline-used">×</span>}
+        </span>
+        <span aria-hidden="true">{name}</span>
+      </li>;
+    })}
+  </ul>;
+}
 
 function FinalRankings({ entries }: { entries: RankingEntry[] }) {
   const [page, setPage] = useState(0);
@@ -55,6 +71,7 @@ export function Screen() {
     </header>
     {!game ? <Notice>{error ? '通信の回復を待っています…' : 'ゲーム情報を読み込んでいます…'}</Notice> : <>
     <FinalistBanner game={game} />
+    {isFinal && <FinalLifelines used={game.lifelines?.used ?? []} />}
     {game.phase === 'WAITING' ? game.stage === 'FINAL' ? (
       <section className="panel screen-finish"><h1>{game.finalist ? 'まもなくファイナル開始' : '登壇者の選出をお待ちください'}</h1></section>
     ) : (
@@ -72,7 +89,7 @@ export function Screen() {
       <section className={isFinal ? 'screen-stage screen-stage-final' : 'screen-stage' + (game.distribution ? ' with-distribution' : '')}>
         <div className="panel screen-question">
           <QuestionHeading game={game} /><OptionsPanel game={game} /><Reveal game={game} />
-          {isFinal && <LifelineInfo game={game} />}
+          {isFinal && <LifelineInfo game={game} showOpen />}
           {finalPoints !== undefined && <p className="screen-count">ファイナル得点 <strong>{number.format(finalPoints)}</strong> pt</p>}
         </div>
         {!isFinal && <aside className="panel screen-info">

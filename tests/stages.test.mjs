@@ -111,8 +111,21 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   assert.equal(spectator.player, null);
   assert.equal(spectator.game.playerCount, 1);
   await request(base, '/api/player/answer', { token: visitor, body: finalAnswer, status: 403 });
-  await request(base, '/api/host/lifeline', { cookie, body: { gameId: game.id, revision: game.revision, kind: 'audience' }, status: 409 });
-  await request(base, '/api/player/vote', { token: players[1].token, body: finalAnswer, status: 403 });
+  const lifeline = (kind) => request(base, '/api/host/lifeline', {
+    cookie, body: { gameId: game.id, revision: game.revision, kind },
+  });
+  await stage('clearPlayers', undefined, 409);
+  await request(base, '/api/player/vote', { token: players[1].token, body: finalAnswer, status: 409 });
+  await lifeline('narrow');
+  await lifeline('audience');
+  assert.deepEqual(new Set((await active()).lifelines.used), new Set(['narrow', 'audience']));
+  assert.equal((await request(base, '/api/state', { token: players[1].token })).player.canVote, true);
+  await request(base, '/api/player/vote', { token: players[0].token, body: finalAnswer, status: 403 });
+  await request(base, '/api/player/vote', { token: visitor, body: finalAnswer, status: 401 });
+  await request(base, '/api/player/vote', { token: players[1].token, body: finalAnswer });
+  assert.equal((await active()).answeredCount, 0);
+  await lifeline('closeAudience');
+  assert.equal((await active()).lifelines.audience.distribution.A.count, 1);
   await request(base, '/api/player/answer', { token: players[1].token, body: finalAnswer, status: 403 });
   await request(base, '/api/player/answer', { token: players[0].token, body: finalAnswer, status: 403 });
   await request(base, '/api/host/answer', { body: finalAnswer, status: 401 });
@@ -142,6 +155,18 @@ test('問題編集、やり直し、登壇者のファイナルと個人戦復�
   assert.equal(game.id, finalAnswer.gameId);
   assert.equal(game.phase, 'FINISHED');
   assert.equal(game.rankings[0].points, 250);
+  await stage('individual');
+  game = await active();
+  const beforeClear = await editor('current');
+  await stage('clearPlayers');
+  game = await active();
+  assert.notEqual(game.id, individual.id);
+  assert.equal(game.phase, 'WAITING');
+  assert.equal(game.playerCount, 0);
+  assert.equal((await request(base, '/api/state', { token: players[0].token })).player, null);
+  assert.deepEqual((await editor('current')).questions, beforeClear.questions);
+  const archived = await request(base, `/api/host/games/${individual.id}/answers.csv`, { cookie, raw: true });
+  assert.match(await archived.text(), /参加者1/);
 });
 
 test('ブラウザBGMのアップロードは司会者専用で、再起動後も音源が残る', async (t) => {

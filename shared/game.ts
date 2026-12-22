@@ -21,6 +21,8 @@ export function maxSpeedBonus(points: number) {
 
 export type DistributionData = Record<Choice, { count: number; percentage: number }>;
 export const lifelineKinds = ['narrow', 'audience', 'hint'] as const;
+export const stageActions = ['reset', 'clearPlayers', 'final', 'individual'] as const;
+export type StageAction = typeof stageActions[number];
 export type LifelineKind = typeof lifelineKinds[number];
 
 export interface Lifelines {
@@ -117,6 +119,7 @@ export interface PlayerView {
   rank: number | null;
   canAnswer: boolean;
   audienceVote: Choice | null;
+  canVote: boolean;
   answer: { questionId: string; choice: Choice; correct: boolean | null; points: number | null; speedBonus: number | null } | null;
 }
 

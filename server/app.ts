@@ -6,7 +6,7 @@ import helmet from 'helmet';
 import QRCode from 'qrcode';
 import { Server } from 'socket.io';
 import { z } from 'zod';
-import { choices, lifelineKinds, maxQuestionImageBytes } from '../shared/game.js';
+import { choices, lifelineKinds, maxQuestionImageBytes, stageActions } from '../shared/game.js';
 import { hostAuth, playerToken } from './auth.js';
 import { participantUrl, type Config } from './config.js';
 import { openDatabase } from './db.js';
@@ -25,7 +25,7 @@ const questionInput = z.strictObject({
   gameId: uuid, version: z.number().int().min(0), target: questionTarget, questions: questionsSchema,
 });
 const stageInput = z.strictObject({
-  gameId: uuid, revision: z.number().int().min(0), action: z.enum(['reset', 'final', 'individual']),
+  gameId: uuid, revision: z.number().int().min(0), action: z.enum(stageActions),
   finalistId: uuid.optional(),
 }).refine(({ action, finalistId }) => finalistId === undefined || action === 'final');
 const lifelineInput = z.strictObject({

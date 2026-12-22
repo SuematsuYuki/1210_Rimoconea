@@ -1,6 +1,6 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { canJoinGame, canPlayHeartbeat, choices, maxSpeedBonus, speedBonusWindowMs } from '../shared/game.js';
-import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, QuestionDraft, QuestionHistoryEntry, QuestionTarget, RankingEntry, Snapshot, SoundSettings, Stage } from '../shared/game.js';
+import type { Action, Choice, DistributionData, GameHistory, LifelineKind, Options, Phase, PlayerView, PublicGame, QuestionDraft, QuestionHistoryEntry, QuestionTarget, RankingEntry, Snapshot, SoundSettings, Stage, StageAction } from '../shared/game.js';
 import type { Config } from './config.js';
 import type { Database, Queryable } from './db.js';
 import { hasQuestionImages, insertQuestions, loadQuestions, readQuestions } from './questions.js';
@@ -92,6 +92,13 @@ async function getPlayer(tx: Queryable, gameId: string, token: string) {
   return player;
 }
 
+async function copyPlayers(tx: Queryable, fromGameId: string, toGameId: string) {
+  await tx.query(`
+    INSERT INTO rimoconea.players (id, game_id, nickname, token_hash, joined_at)
+    SELECT gen_random_uuid(), $2, nickname, token_hash, joined_at FROM rimoconea.players WHERE game_id = $1
+    ON CONFLICT (game_id, token_hash) DO NOTHING`, [fromGameId, toGameId]);
+}
+
 async function readLifelines(tx: Queryable, gameId: string) {
   const { rows } = await tx.query<LifelineRow>(
     'SELECT question_id, kind, eliminated, hint, closed_at FROM rimoconea.lifelines WHERE game_id = $1', [gameId],
@@ -179,19 +186,16 @@ export class GameService {
     await tx.query('UPDATE rimoconea.current_game SET game_id = $1 WHERE singleton', [id]);
   }
 
-  private async copyGame(tx: Queryable, source: GameRow, questions: QuestionDraft[], finalist?: {
-    sourceGameId: string; oldPlayerId?: string;
-  }) {
+  private async copyGame(tx: Queryable, source: GameRow, questions: QuestionDraft[], {
+    finalist, keepPlayers = true,
+  }: { finalist?: { sourceGameId: string; oldPlayerId?: string }; keepPlayers?: boolean } = {}) {
     const id = randomUUID();
     await tx.query(`
       INSERT INTO rimoconea.games (id, name, bgm_enabled, sound_volume, final_questions, speed_bonus_enabled)
       SELECT $1, name, bgm_enabled, sound_volume, final_questions, $3 FROM rimoconea.games WHERE id = $2`,
     [id, source.id, !finalist && source.speed_bonus_enabled]);
     await insertQuestions(tx, id, questions);
-    await tx.query(`
-      INSERT INTO rimoconea.players (id, game_id, nickname, token_hash, joined_at)
-      SELECT gen_random_uuid(), $1, nickname, token_hash, joined_at FROM rimoconea.players WHERE game_id = $2`,
-    [id, source.id]);
+    if (keepPlayers) await copyPlayers(tx, source.id, id);
     if (finalist) {
       await tx.query(`
         UPDATE rimoconea.games SET stage = 'FINAL', source_game_id = $2, finalist_id = (
@@ -273,7 +277,7 @@ export class GameService {
     return { version: input.version + 1 };
   }
 
-  async changeStage(input: { gameId: string; revision: number; action: 'reset' | 'final' | 'individual'; finalistId?: string }) {
+  async changeStage(input: { gameId: string; revision: number; action: StageAction; finalistId?: string }) {
     await this.db.transaction(async (tx) => {
       const game = await lockCurrent(tx, 'UPDATE');
       if (!game || game.id !== input.gameId || game.revision !== input.revision) {
@@ -283,11 +287,13 @@ export class GameService {
         UPDATE rimoconea.games SET heartbeat_enabled = false, revision = revision + 1,
           paused_at = CASE WHEN phase = 'QUESTION_OPEN' THEN clock_timestamp() ELSE NULL END
         WHERE id = $1`, [game.id]);
-      if (input.action === 'reset') {
-        if (game.phase === 'WAITING') throw new HttpError(409, 'すでに出題前の状態です。');
+      if (input.action === 'reset' || input.action === 'clearPlayers') {
+        const keepPlayers = input.action === 'reset';
+        if (keepPlayers && game.phase === 'WAITING') throw new HttpError(409, 'すでに出題前の状態です。');
+        if (!keepPlayers && game.stage !== 'INDIVIDUAL') throw new HttpError(409, '個人戦に戻って参加者をクリアしてください。');
         const finalist = game.source_game_id
           ? { sourceGameId: game.source_game_id, oldPlayerId: game.finalist_id ?? undefined } : undefined;
-        await this.copyGame(tx, game, await readQuestions(tx, game.id), finalist);
+        await this.copyGame(tx, game, await readQuestions(tx, game.id), { finalist, keepPlayers });
         await tx.query('UPDATE rimoconea.games SET archived_at = clock_timestamp() WHERE id = $1', [game.id]);
         return;
       }
@@ -305,9 +311,10 @@ export class GameService {
         WHERE g.source_game_id = $1 AND p.token_hash IS NOT DISTINCT FROM $2 AND g.archived_at IS NULL
         ORDER BY g.created_at DESC LIMIT 1`, [game.id, finalist?.token_hash ?? null]);
       if (previous) {
+        await copyPlayers(tx, game.id, previous.id);
         await resumeGame(tx, previous.id);
       } else {
-        await this.copyGame(tx, game, await finalQuestions(tx, game.id), { sourceGameId: game.id, oldPlayerId: finalist?.id });
+        await this.copyGame(tx, game, await finalQuestions(tx, game.id), { finalist: { sourceGameId: game.id, oldPlayerId: finalist?.id } });
       }
     });
     this.cached = undefined;
@@ -430,8 +437,8 @@ export class GameService {
         }
         return;
       }
-      if (game.stage === 'FINAL' && input.kind === 'audience') {
-        throw new HttpError(409, 'スマートフォンからの会場投票は個人戦で利用できます。');
+      if (input.kind === 'audience' && game.stage === 'FINAL' && !game.finalist_id) {
+        throw new HttpError(409, '会場投票を始めるには登壇者を選んでください。');
       }
       if (rows.some((row) => row.kind === input.kind)) throw new HttpError(409, 'このライフラインは使用済みです。');
       if (audience && !audience.closed_at) throw new HttpError(409, '会場投票を締め切ってください。');
@@ -459,9 +466,11 @@ export class GameService {
     const result = await this.db.transaction(async (tx) => {
       const game = await lockCurrent(tx, 'UPDATE');
       if (game?.id !== input.gameId) throw new HttpError(409, 'ゲームが切り替わりました。');
-      if (game.stage === 'FINAL') throw new HttpError(403, 'ファイナルは会場スクリーンをご覧ください。');
       const player = await getPlayer(tx, game.id, token);
       if (!player) throw new HttpError(401, '参加登録を確認してください。');
+      if (game.stage === 'FINAL' && player.id === game.finalist_id) {
+        throw new HttpError(403, 'オーディエンスは会場の参加者のみ投票できます。');
+      }
       const params = [game.id, input.questionId, player.id];
       const { rows: [vote] } = await tx.query<{ choice: Choice }>(`
         SELECT choice FROM rimoconea.audience_votes WHERE game_id = $1 AND question_id = $2 AND player_id = $3`, params);
@@ -651,6 +660,7 @@ export class GameService {
       rank: data.publicGame.phase === 'FINISHED'
         ? data.players.find((ranked) => ranked.id === entry.id)?.rank ?? null : null,
       canAnswer: data.publicGame.stage === 'INDIVIDUAL',
+      canVote: data.publicGame.stage === 'INDIVIDUAL' || entry.id !== data.players[0]?.id,
       audienceVote: data.votes.get(entry.id) ?? null,
       answer: answer && question ? {
         questionId: question.id, choice: answer.choice, correct: answer.correct, points: answer.awarded_points,

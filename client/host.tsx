@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { canPlayHeartbeat, choices, lifelineNames, type Action, type Choice, type LifelineKind, type PublicGame,
-  type RankingEntry, type SoundSettings } from '../shared/game.js';
+  type RankingEntry, type SoundSettings, type StageAction } from '../shared/game.js';
 import { ChoiceContent, Distribution, Header, JoinCode, Notice, OptionsPanel, Phase, QuestionHeading, Ranking, Reveal, number } from './components.js';
 import { api, useLive } from './live.js';
 import { VenueAudioOutput } from './venue-audio.js';
@@ -73,8 +73,8 @@ function HostLifelines({ game, disabled, use }: {
       {audience?.open ?
         <button type="button" className="button gold-button" disabled={disabled}
           onClick={() => void use('closeAudience')}>投票を締め切る（{audience.count}票）</button> :
-        game.stage === 'INDIVIDUAL' && <button type="button" className="button secondary" disabled={!available || used.includes('audience')}
-          onClick={() => void use('audience')}>{lifelineNames.audience}{used.includes('audience') && '・使用済み'}</button>}
+        <button type="button" className="button secondary" disabled={!available || used.includes('audience')}
+          onClick={() => void use('audience')}>{game.stage === 'FINAL' ? 'オーディエンス' : lifelineNames.audience}{used.includes('audience') && '・使用済み'}</button>}
     </div>
     <form className="host-hint" onSubmit={async (event) => {
       event.preventDefault();
@@ -94,7 +94,7 @@ function StageControls({ game, players, disabled, switchStage }: {
   game: PublicGame;
   players: RankingEntry[];
   disabled: boolean;
-  switchStage: (action: 'reset' | 'final' | 'individual', finalistId?: string) => void;
+  switchStage: (action: StageAction, finalistId?: string) => void;
 }) {
   const [finalistId, setFinalistId] = useState('');
   const topThree = players.slice(0, 3);
@@ -125,7 +125,12 @@ function StageControls({ game, players, disabled, switchStage }: {
       <button type="button" className="button secondary"
       disabled={disabled || game.phase === 'WAITING'} onClick={() => {
         if (window.confirm('現在の結果を履歴に保存し、このステージの第1問からやり直しますか？')) switchStage('reset');
-      }}>第1問からやり直す</button></div>
+      }}>第1問からやり直す</button>
+      {game.stage === 'INDIVIDUAL' && <button type="button" className="button secondary" disabled={disabled || !game.playerCount}
+        onClick={() => {
+          if (window.confirm('この個人戦を履歴に保存し、参加者が0人の状態で受付をやり直しますか？')) switchStage('clearPlayers');
+        }}>参加者をクリア</button>}
+    </div>
   </section>;
 }
 
