@@ -262,6 +262,16 @@ try {
   const answerControls = host.getByRole('region', { name: '登壇者の回答を入力' });
   assert.equal(await screen.getByRole('heading', { name: '回答済み' }).count(), 0);
   assert.equal(await host.getByRole('heading', { name: '回答分布' }).count(), 0);
+  await screen.locator('[aria-label="50:50・未使用"]').waitFor();
+  await host.getByRole('button', { name: '2択に絞る', exact: true }).click();
+  await screen.locator('[aria-label="50:50・使用済み"] .final-lifeline-used').waitFor();
+  await host.getByRole('button', { name: 'オーディエンス', exact: true }).click();
+  await screen.locator('[aria-label="オーディエンス・使用済み"] .final-lifeline-used').waitFor();
+  await alice.getByText('会場スクリーンをご覧ください。', { exact: true }).waitFor();
+  await bob.getByRole('button', { name: 'B エクアドル', exact: true }).click();
+  await bob.getByRole('button', { name: '会場投票に送信' }).click();
+  await host.getByRole('button', { name: '投票を締め切る（1票）' }).click();
+  await screen.getByRole('heading', { name: '会場投票の結果 （1票）' }).waitFor();
   await answerControls.getByRole('button', { name: 'B エクアドル', exact: true }).click();
   assert.equal(await host.getByRole('button', { name: 'B エクアドル', exact: true }).count(), 1);
   await host.getByRole('button', { name: '登壇者のファイナルアンサーを確定' }).click();
@@ -302,6 +312,13 @@ try {
   host.once('dialog', (dialog) => void dialog.accept());
   await host.getByRole('button', { name: '第1問からやり直す' }).click();
   await screen.getByRole('heading', { name: 'まもなくファイナル開始' }).waitFor();
+  await screen.locator('[aria-label="50:50・未使用"]').waitFor();
+  await screen.locator('[aria-label="オーディエンス・未使用"]').waitFor();
+  await host.getByRole('button', { name: '個人戦に戻る' }).click();
+  host.once('dialog', (dialog) => void dialog.accept());
+  await host.getByRole('button', { name: '参加者をクリア' }).click();
+  await alice.getByLabel('ニックネーム').waitFor();
+  await screen.getByText('0 人が参加', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.info('Browser smoke passed: late join, same-browser re-entry, edited questions, BGM, lifelines, stage switch, finale and replay');
 } catch (error) {
