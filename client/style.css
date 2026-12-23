@@ -331,6 +331,7 @@ button.option:not(:disabled):hover { --edge: #c3b6ff; --fill: #383369; }
   --fill: linear-gradient(102deg, #192654, #341c52 85%);
 }
 .screen-question .reveal, .screen-info .distribution, .screen-leaders { font-size: clamp(1rem, 1.58vw, 1.65rem); }
+.screen-question .reveal > .quiz-markdown { font-size: clamp(1.25rem, 2.3vw, 2.5rem); }
 .screen-count { font-size: clamp(1.15rem, 2vw, 2rem); color: var(--muted); font-variant-numeric: tabular-nums; }
 .screen-count strong { color: var(--gold); font-size: 2.4em; line-height: 1; }
 .screen-finish { max-width: 1080px; width: 100%; margin: auto; }
